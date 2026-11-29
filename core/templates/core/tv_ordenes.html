@@ -14,9 +14,11 @@
   header { height: 12vh; padding: 0 3vw; display: flex; align-items: center; justify-content: space-between;
     background: #0B2545; color: #fff; }
   .marca { display: flex; align-items: center; gap: 1.5vw; }
-  .logo { width: 4.2vw; height: 4.2vw; border-radius: 1vw; background: #fff; display: flex; align-items: center; justify-content: center; }
-  .marca-nombre { font-size: 2.1vw; font-weight: 800; letter-spacing: .5px; }
-  .marca-sub { font-size: 1.15vw; color: #B9CBE4; font-weight: 500; }
+  .logo-caja { height: 9vh; padding: .6vh 1.2vw; border-radius: 1vw; background: #fff; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; }
+  .logo-caja img { height: 6vh; width: auto; display: block; }
+  .slogan { font-size: .85vw; font-weight: 600; color: #0B2545; letter-spacing: .05vw; margin-top: .2vh; }
+  .marca-titulo { font-size: 2.1vw; font-weight: 800; letter-spacing: .5px; }
   .der { display: flex; align-items: center; gap: 2vw; }
   .reloj { text-align: right; }
   .hora { font-size: 3.1vw; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
@@ -37,7 +39,8 @@
   .ll-ticket-lbl { font-size: 1.55vw; font-weight: 600; color: #4A5D78; }
   .badge { display: flex; align-items: center; gap: .5vw; padding: .6vh 1vw; border-radius: 99px;
     background: #DCFCE7; color: #14532D; font-size: 1.15vw; font-weight: 700; }
-  .ll-num { font-size: 8.3vw; font-weight: 800; line-height: 1; letter-spacing: -.2vw; color: #0B2545; font-variant-numeric: tabular-nums; }
+  .ll-num { font-size: 5.4vw; font-weight: 800; line-height: 1.05; letter-spacing: -.1vw; color: #0B2545;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .ll-nombre { font-size: 2.5vw; font-weight: 700; }
   .ll-accion { margin-top: .6vh; padding: 1.6vh 1.3vw; border-radius: 1vw; background: #0B2545; color: #fff;
     font-size: 1.9vw; font-weight: 700; }
@@ -74,10 +77,11 @@
 <div class="tv">
   <header>
     <div class="marca">
-      <div class="logo">
-        <svg width="62%" height="62%" viewBox="0 0 24 24" fill="none" stroke="#0B2545" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6.5" cy="14" r="3.5"/><circle cx="17.5" cy="14" r="3.5"/><path d="M10 14h4"/><path d="M3 14 4.5 7h2"/><path d="M21 14l-1.5-7h-2"/></svg>
+      <div class="logo-caja">
+        <img src="{% static 'core/img/logo_tv.png' %}" alt="Óptica IC">
+        <div class="slogan">Innovación y Calidad</div>
       </div>
-      <div><div class="marca-nombre">Óptica IC</div><div class="marca-sub">Estado de tus lentes</div></div>
+      <div class="marca-titulo">Estado de tus lentes</div>
     </div>
     <div class="der">
       <div id="wa" class="wa" role="status">
@@ -92,9 +96,9 @@
     <section class="izq">
       <div class="rotulo" style="color:#15803D">LENTES LISTOS</div>
       <div class="card llamando vacio" id="llamando">
-        <div class="ll-top"><div class="ll-ticket-lbl">Ticket</div><div class="badge" id="badge" style="visibility:hidden">Llamando</div></div>
-        <div class="ll-num" id="ll-num">—</div>
-        <div class="ll-nombre" id="ll-nombre">&nbsp;</div>
+        <div class="ll-top"><div class="ll-ticket-lbl">Cliente</div><div class="badge" id="badge" style="visibility:hidden">Llamando</div></div>
+        <div class="ll-num" id="ll-nombre">—</div>
+        <div class="ll-nombre" id="ll-num">&nbsp;</div>
         <div class="ll-accion">Acérquese a despacho</div>
       </div>
       <div class="card recientes">
@@ -169,6 +173,10 @@
     }
   }
   function numeroHablado(n) { return String(n).replace(/^0+/, ""); }
+  // "J. RUIDIAS" -> "J. Ruidias"
+  function nombreBonito(t) {
+    return String(t || "").toLowerCase().replace(/(^|[\s.\-])(\S)/g, function (m, a, b) { return a + b.toUpperCase(); });
+  }
   if ("speechSynthesis" in window) { speechSynthesis.onvoiceschanged = function () { voz = elegirVoz(); }; }
 
   document.getElementById("btn-activar").onclick = function () {
@@ -183,7 +191,7 @@
     var info = document.getElementById("voz-info");
     if (!("speechSynthesis" in window)) { info.textContent = "Este televisor no tiene voz: solo sonarán los timbres. Para la voz, usa un TV box Android con Chrome."; timbre([660, 880]); return; }
     timbre([660, 880]);
-    setTimeout(function () { hablar("Prueba de voz de Óptica I C. Ticket dos mil quinientos cuarenta y cinco. Sus lentes están listos."); }, 700);
+    setTimeout(function () { hablar("Prueba de voz de Óptica I C. Cliente J. Ruidias, sus lentes están listos. Por favor, acérquese a despacho."); }, 700);
     info.textContent = elegirVoz() ? "Voz encontrada: " + elegirVoz().name : "No se encontró una voz en español: puede sonar en otro idioma o no sonar.";
   };
 
@@ -207,29 +215,32 @@
     if (listos.length) {
       var u = listos[0];
       box.classList.remove("vacio");
-      document.getElementById("ll-num").textContent = u.ticket;
-      document.getElementById("ll-nombre").textContent = u.cliente;
+      document.getElementById("ll-nombre").textContent = nombreBonito(u.cliente);
+      document.getElementById("ll-num").textContent = "Ticket " + u.ticket;
       document.getElementById("badge").style.visibility = "visible";
     } else {
       box.classList.add("vacio");
-      document.getElementById("ll-num").textContent = "—";
-      document.getElementById("ll-nombre").innerHTML = "&nbsp;";
+      document.getElementById("ll-nombre").textContent = "—";
+      document.getElementById("ll-num").innerHTML = "&nbsp;";
       document.getElementById("badge").style.visibility = "hidden";
     }
     document.getElementById("recientes").innerHTML = listos.slice(1, 5).map(function (it) {
-      return '<div class="rec-fila"><b>' + esc(it.ticket) + '</b><span style="flex:1;margin-left:1.5vw;font-weight:600">' + esc(it.cliente) + '</span></div>';
+      return '<div class="rec-fila"><b>' + esc(nombreBonito(it.cliente)) + '</b><span class="muted">Ticket ' + esc(it.ticket) + '</span></div>';
     }).join("") || '<div class="rec-fila muted">—</div>';
 
     // Anunciar los nuevos LISTO (no los que ya estaban al encender la TV)
     var actuales = listos.map(function (it) { return String(it.ticket); });
+    var nombres = {};
+    listos.forEach(function (it) { nombres[String(it.ticket)] = nombreBonito(it.cliente); });
     if (vistos === null) { vistos = new Set(actuales); }
     else {
       actuales.filter(function (t) { return !vistos.has(t); }).forEach(function (t, i) {
         vistos.add(t);
+        var quien = nombres[t] && nombres[t] !== "Cliente" ? "Cliente " + nombres[t] : "Ticket " + numeroHablado(t);
         box.classList.remove("nuevo"); void box.offsetWidth; box.classList.add("nuevo");
         setTimeout(function () {
           timbre([523, 659, 784]);
-          setTimeout(function () { hablar("Ticket " + numeroHablado(t) + ". Sus lentes están listos. Por favor, acérquese a despacho.", 2); }, 1100);
+          setTimeout(function () { hablar(quien + ", sus lentes están listos. Por favor, acérquese a despacho.", 2); }, 1100);
         }, i * 9000);
       });
     }
@@ -240,7 +251,7 @@
       var pasos = [0, 1, 2, 3].map(function (i) { return '<div class="paso ' + (i < n ? "hecho" : (i === n ? "actual" : "")) + '"></div>'; }).join("");
       var partes = (it.due_str || "").split(" ");
       return '<div class="fila"><span class="f-ticket">' + esc(it.ticket) + '</span>' +
-        '<div style="min-width:0"><div class="f-cliente">' + esc(it.cliente) + '</div><div class="f-etapa">' + NOMBRE_ETAPA[n] + '</div></div>' +
+        '<div style="min-width:0"><div class="f-cliente">' + esc(nombreBonito(it.cliente)) + '</div><div class="f-etapa">' + NOMBRE_ETAPA[n] + '</div></div>' +
         '<div class="pasos">' + pasos + '</div>' +
         '<div><div class="f-hora">' + esc(partes[1] || "—") + '</div><div class="f-dia">' + esc(partes[0] || "") + '</div></div></div>';
     }).join("");
@@ -280,7 +291,7 @@
   }
 
   reloj(); setInterval(reloj, 15000);
-  cargar(); setInterval(cargar, 10000);
+  cargar(); setInterval(cargar, 30000);  // se actualiza cada 30 segundos
 })();
 </script>
 </body>

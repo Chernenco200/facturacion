@@ -36,7 +36,7 @@ DEFAULTS = {
     "REQ_ENTREGAS_ACTIVO": ("0", "bool", "Exigir entregas a tiempo"),
     "REQ_ENTREGAS_PCT": ("75", "dec", "% mínimo de órdenes listas a la hora prometida (POR CONFIRMAR)"),
     # Puntualidad
-    "TOLERANCIA_MIN": ("5", "int", "Minutos de tolerancia en la entrada (se descuentan de la tardanza)"),
+    "TOLERANCIA_MIN": ("10", "int", "Minutos de tolerancia en la entrada, se descuentan de la tardanza (si el trabajador no tiene una propia)"),
     "PTS_A_TIEMPO": ("1", "dec", "Puntos por entrar a tiempo"),
     "PTS_TARDE_1_5": ("-1", "dec", "Tardanza de 1 a 5 minutos (pasada la tolerancia)"),
     "PTS_TARDE_6_15": ("-3", "dec", "Tardanza de 6 a 15 minutos (pasada la tolerancia)"),
@@ -54,7 +54,8 @@ DEFAULTS = {
         "Vitrina 1,Vitrina 2,Vitrina 3,Vitrina 4,Exhibidor pared 1,Exhibidor pared 2,Solares,Depósito",
         "list", "Exhibidores que se cuentan (separados por coma)",
     ),
-    "INV_FRECUENCIA_DIAS": ("30", "int", "Cada cuántos días se vuelve a contar un exhibidor"),
+    "INV_DIA_INICIO": ("1", "int", "Día del mes en que empieza el conteo de inventario (si cae domingo o feriado, pasa al siguiente día)"),
+    "INV_PLAZO_DIAS": ("2", "int", "Días que dura el conteo de inventario del mes"),
     "INV_UNIDAD": ("montura", "str", "Unidad del conteo (POR CONFIRMAR: montura o bandeja)"),
     "TEL_LOTE": ("10", "int", "Clientes por tarea de teléfonos"),
     "TEL_LOTES_ABIERTOS": ("3", "int", "Máximo de lotes de teléfonos abiertos a la vez"),

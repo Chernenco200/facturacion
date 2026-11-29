@@ -36,6 +36,10 @@ class Trabajador(models.Model):
     es_biselador = models.BooleanField(
         default=False, help_text="Su meta baja por cada orden que pasa a biselado ese día"
     )
+    tolerancia_min = models.PositiveSmallIntegerField(
+        null=True, blank=True,
+        help_text="Minutos de tolerancia en la entrada (vacío = valor general de Configuración)",
+    )
     venta_minima_mes = models.DecimalField(
         max_digits=10, decimal_places=2, null=True, blank=True,
         help_text="Requisito para cobrar: venta mínima del mes con IGV (vacío = valor general de Configuración)",

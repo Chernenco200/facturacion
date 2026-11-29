@@ -47,7 +47,7 @@ class PuntosICTests(TestCase):
         with a_las(martes, 9, 20):
             S.marcar(self.u, "entrada")
         a = Asistencia.objects.get(usuario=self.u, fecha=martes)
-        self.assertEqual(a.minutos_tarde, 15)  # tolerancia de 5 min que se descuenta (opción B)
+        self.assertEqual(a.minutos_tarde, 10)  # tolerancia general de 10 min que se descuenta
         self.assertEqual(MovimientoPuntos.suma(usuario=self.u, fecha=martes), Decimal("-3"))
         miercoles = date(2026, 12, 9)
         Turno.objects.create(usuario=self.u, fecha=miercoles, hora_entrada=time(9), hora_salida=time(19, 45))
@@ -179,6 +179,7 @@ class Version2Tests(TestCase):
         c = Client()
         c.force_login(self.u)
         with a_las(date(2026, 12, 7), 21, 0):
+            # secure=True: en producción (DEBUG apagado) Django redirige primero de http a https
             r = c.get("/incentivos/", secure=True)
         self.assertEqual(r.status_code, 302)
         self.assertIn("/accounts/login", r["Location"])
@@ -263,3 +264,29 @@ class VentaMinimaTests(TestCase):
         self.assertTrue(S.requisitos(t, p, 10, 10, date(2026, 12, 31))["venta_vendedor"]["ok"])
         t.venta_minima_mes = None
         self.assertFalse(S.requisitos(t, p, 10, 10, date(2026, 12, 31))["venta_vendedor"]["ok"])  # general 10,000
+
+
+class Cambios29NovTests(TestCase):
+    def setUp(self):
+        self.u = User.objects.create_user("ana", password="x")
+        self.t = Trabajador.objects.create(usuario=self.u, nombre_vendedor="Ana", tolerancia_min=20)
+
+    def test_tolerancia_propia(self):
+        dia = date(2026, 12, 7)
+        Turno.objects.create(usuario=self.u, fecha=dia, hora_entrada=time(9), hora_salida=time(19, 45))
+        with a_las(dia, 9, 18):
+            S.marcar(self.u, "entrada")
+        self.assertEqual(MovimientoPuntos.suma(usuario=self.u, fecha=dia), Decimal("1"))  # a tiempo con 20 min
+
+    def test_inventario_una_vez_al_mes_en_dos_dias(self):
+        self.assertEqual(S.ventana_inventario(date(2026, 12, 15)), (date(2026, 12, 1), date(2026, 12, 2)))
+        self.assertEqual(S.ventana_inventario(date(2027, 1, 20)), (date(2027, 1, 2), date(2027, 1, 3)))  # 1/1 feriado
+        with a_las(date(2026, 11, 30), 10):
+            self.assertEqual(S._generar_inv(date(2026, 11, 30)), 0)  # fuera del plazo
+        with a_las(date(2026, 12, 1), 10):
+            n = S._generar_inv(date(2026, 12, 1))
+            self.assertGreater(n, 0)
+            self.assertEqual(S._generar_inv(date(2026, 12, 1)), 0)  # una sola vez
+        with a_las(date(2026, 12, 3), 10):
+            S._generar_inv(date(2026, 12, 3))
+        self.assertFalse(Tarea.objects.filter(tipo__codigo="INV", estado="PENDIENTE").exists())

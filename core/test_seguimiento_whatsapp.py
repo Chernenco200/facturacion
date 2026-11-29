@@ -563,12 +563,14 @@ class VistasSeguimientoTests(BaseSeguimiento):
         self.assertEqual(len(r.context["encuestas"]), 1)
         self.assertEqual(len(r.context["controles_menores"]), 1)
 
-    def test_rol_taller_no_accede(self):
+    def test_rol_taller_accede(self):
+        # Decisión de la gerencia (29/11/2026): el taller también ve y envía los mensajes.
+        # Eliminar o excluir clientes de la lista sigue reservado (ver test_seguridad).
         self.user.profile.rol = "TALLER"
         self.user.profile.save()
 
         r = self.client.get(reverse("seguimiento_whatsapp"))
-        self.assertEqual(r.status_code, 403)
+        self.assertEqual(r.status_code, 200)
 
     def test_eliminar_renovacion_la_quita_de_la_lista(self):
         c = self.cliente()

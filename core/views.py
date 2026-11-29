@@ -122,7 +122,6 @@ def lista_wa_asignada(view_func):
 
 from contabilidad.services import procesar_venta_contablemente
 from contabilidad.services import contabilizar_cobros_ticket
-from whatsapp.privacidad import enmascarar_para_ticket
 
 
 def index(request):
@@ -625,7 +624,7 @@ def generar_ticket_pdf(request):
         # ====== Datos del cliente ======
         p.setFont("Helvetica", 9.5)
         p.drawString(LEFT_X, y * mm, f"Cliente: {cliente}"); y -= 5
-        p.drawString(LEFT_X, y * mm, f"Teléfono: {enmascarar_para_ticket(telefono)}"); y -= 5
+        p.drawString(LEFT_X, y * mm, f"Teléfono: {telefono}"); y -= 5
         p.drawString(LEFT_X, y * mm, f"Vendedor: {vendedor}"); y -= 5
         p.drawString(LEFT_X, y * mm, f"Emisión: {fecha_sistema} {hora_sistema}"); y -= 5
         p.drawString(LEFT_X, y * mm, f"Entrega: {fecha_entrega} {hora_entrega}"); y -= 6
@@ -3098,7 +3097,7 @@ def imprimir_ticket_pdf(request):
         # Datos cliente
         p.setFont("Helvetica", 9.5)
         p.drawString(LEFT_X, y * mm, f"Cliente: {cliente_nombre}"); y -= 5
-        p.drawString(LEFT_X, y * mm, f"Teléfono: {enmascarar_para_ticket(cliente_telefono)}"); y -= 5
+        p.drawString(LEFT_X, y * mm, f"Teléfono: {cliente_telefono}"); y -= 5
         p.drawString(LEFT_X, y * mm, f"Vendedor: {vendedor}"); y -= 5
         p.drawString(LEFT_X, y * mm, f"Emisión: {fecha_sistema} {hora_sistema}"); y -= 5
         p.drawString(LEFT_X, y * mm, f"Entrega: {fecha_entrega} {hora_entrega}"); y -= 6
@@ -4334,7 +4333,7 @@ def buscar_producto_codigo(request):
 
 
 @login_required
-@role_required("ADMIN", "SUPERVISOR", "CAJA", "VENDEDOR")
+@role_required("ADMIN", "SUPERVISOR", "CAJA", "VENDEDOR", "TALLER")
 def seguimiento_whatsapp(request):
     """
     Listados de seguimiento por WhatsApp.
@@ -4401,7 +4400,7 @@ def seguimiento_whatsapp(request):
 
 
 @login_required
-@role_required("ADMIN", "SUPERVISOR", "CAJA", "VENDEDOR")
+@role_required("ADMIN", "SUPERVISOR", "CAJA", "VENDEDOR", "TALLER")
 @lista_wa_asignada
 def enviar_encuesta_manual(request, orden_id):
     orden = get_object_or_404(OrdenTrabajo, id=orden_id)
@@ -4425,7 +4424,7 @@ def enviar_encuesta_manual(request, orden_id):
 
 
 @login_required
-@role_required("ADMIN", "SUPERVISOR", "CAJA", "VENDEDOR")
+@role_required("ADMIN", "SUPERVISOR", "CAJA", "VENDEDOR", "TALLER")
 @lista_wa_asignada
 def enviar_control_menor_manual(request, orden_id):
     orden = get_object_or_404(OrdenTrabajo, id=orden_id)
@@ -4459,7 +4458,7 @@ def enviar_control_menor_manual(request, orden_id):
 
 
 @login_required
-@role_required("ADMIN", "SUPERVISOR", "CAJA", "VENDEDOR")
+@role_required("ADMIN", "SUPERVISOR", "CAJA", "VENDEDOR", "TALLER")
 @lista_wa_asignada
 def enviar_renovacion_manual(request, cliente_id):
     cliente = get_object_or_404(Cliente, id=cliente_id)
@@ -4600,7 +4599,7 @@ def obtener_categoria_reactivacion(monto_maximo):
 
 
 @login_required
-@role_required("ADMIN", "SUPERVISOR", "CAJA", "VENDEDOR")
+@role_required("ADMIN", "SUPERVISOR", "CAJA", "VENDEDOR", "TALLER")
 @lista_wa_asignada
 def enviar_reactivacion_whatsapp(request, cliente_id):
     if request.method != "POST":

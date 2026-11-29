@@ -374,21 +374,44 @@ def _generar_wa_resp(fecha):
     return creadas
 
 
+def ventana_inventario(fecha):
+    """(inicio, fin) del conteo del mes: desde INV_DIA_INICIO (o el siguiente día que no sea
+    domingo ni feriado) durante INV_PLAZO_DIAS días."""
+    import calendar
+
+    from .horario import es_domingo_o_feriado
+
+    dia = min(max(1, P("INV_DIA_INICIO", fecha)), calendar.monthrange(fecha.year, fecha.month)[1])
+    inicio = fecha.replace(day=dia)
+    while es_domingo_o_feriado(inicio) and inicio.month == fecha.month:
+        inicio += timedelta(days=1)
+    return inicio, inicio + timedelta(days=max(1, P("INV_PLAZO_DIAS", fecha)) - 1)
+
+
 def _generar_inv(fecha):
+    """
+    Conteo de inventario una vez al mes, en un plazo de INV_PLAZO_DIAS días (por defecto,
+    los 2 primeros días hábiles del mes). En ese plazo sale primero en la cola; al vencer,
+    lo que no se contó se retira y queda una alerta para la gerencia.
+    """
     t = tipo(TipoTarea.INV)
     if not t.activo:
         return 0
-    frecuencia = P("INV_FRECUENCIA_DIAS")
-    desde = ahora() - timedelta(days=frecuencia)
-    creadas = 0
-    for ex in P("INV_EXHIBIDORES"):
-        hay = Tarea.objects.filter(tipo=t, exhibidor=ex).filter(
-            Q(estado__in=Tarea.ABIERTAS) | Q(estado__in=[Tarea.TERMINADA, Tarea.APROBADA], fin__gte=desde)
-        ).exists()
-        if not hay:
-            Tarea.objects.create(tipo=t, exhibidor=ex, prioridad=50)
-            creadas += 1
-    return creadas
+    inicio, fin = ventana_inventario(fecha)
+    del_mes = Tarea.objects.filter(tipo=t, creada__gte=rango_dia(primer_dia(fecha))[0])
+    if fecha > fin:
+        pendientes = list(del_mes.filter(estado=Tarea.PENDIENTE, inicio__isnull=True))
+        if pendientes:
+            nombres = ", ".join(x.exhibidor for x in pendientes)
+            Alerta.objects.create(fecha=fecha, tipo=Alerta.OTRO,
+                                  detalle=f"Conteo de inventario incompleto: faltó {nombres}"[:255])
+            Tarea.objects.filter(pk__in=[x.pk for x in pendientes]).delete()
+        return 0
+    if fecha < inicio or del_mes.exists():
+        return 0
+    nuevas = [Tarea(tipo=t, exhibidor=ex, prioridad=1, fecha_limite=fin) for ex in P("INV_EXHIBIDORES")]
+    Tarea.objects.bulk_create(nuevas)
+    return len(nuevas)
 
 
 TEL_VALIDO = r"^\s*(\+?51)?\s*9[0-9]{8}\s*$"
@@ -504,6 +527,8 @@ def siguiente_tarea(usuario):
     candidatos = [
         base.filter(asignada_a=usuario).filter(Q(fecha_objetivo__isnull=True) | Q(fecha_objetivo=hoy_)),
         base.filter(asignada_a__isnull=True, tipo__codigo=TipoTarea.WA_RESP).order_by("referencia", "id"),
+        # Conteo de inventario del mes: sale antes que las demás tareas mientras dure su plazo
+        base.filter(asignada_a__isnull=True, tipo__codigo=TipoTarea.INV, fecha_limite__gte=hoy_).order_by("id"),
         base.filter(asignada_a__isnull=True).exclude(tipo__codigo=TipoTarea.WA_RESP)
         .order_by("tipo__prioridad", "prioridad", "id"),
     ]
@@ -869,7 +894,10 @@ def marcar(usuario, accion, dispositivo="", ip=None):
         if accion == "entrada":
             asis.falta = False
             if turno:
-                tarde = max(0, minutos_entre(combinar(fecha, turno.hora_entrada), momento) - P("TOLERANCIA_MIN"))
+                trab = trabajador_de(usuario)
+                tolerancia = (trab.tolerancia_min if trab and trab.tolerancia_min is not None
+                              else P("TOLERANCIA_MIN"))
+                tarde = max(0, minutos_entre(combinar(fecha, turno.hora_entrada), momento) - tolerancia)
                 asis.minutos_tarde = tarde
                 pts, tipo_mov, det = _puntos_tardanza(tarde)
                 # si había una falta registrada por error (marcó tarde después del proceso), se revierte
