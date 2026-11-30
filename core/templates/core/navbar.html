@@ -135,7 +135,7 @@
                                 </a>
                             </li>
 
-                            {% if request.user|has_role:"ADMIN,SUPERVISOR,CAJA" %}
+                            {% if request.user|has_role:"ADMIN,SUPERVISOR" %}
 
                                 <li>
                                     <hr class="dropdown-divider">
@@ -297,7 +297,7 @@
                             aria-labelledby="navbarOperaciones"
                         >
 
-                            {% if request.user|has_role:"ADMIN,SUPERVISOR,CAJA" %}
+                            {% if request.user|has_role:"ADMIN,SUPERVISOR" %}
 
                                 <li>
                                     <a
@@ -319,7 +319,7 @@
                                 </a>
                             </li>
 
-                            {% if request.user|has_role:"ADMIN,SUPERVISOR,CAJA" %}
+                            {% if request.user|has_role:"ADMIN,SUPERVISOR" %}
 
                                 <li>
                                     <a

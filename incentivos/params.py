@@ -100,6 +100,9 @@ DEFAULTS = {
     # Alertas
     "ALERTA_WA_POR_HORA": ("20", "int", "Respuestas de WhatsApp por hora que generan alerta"),
     "ALERTA_FACTOR_PUNTOS": ("3", "dec", "Alerta si los puntos del día superan N veces el promedio"),
+    # Dashboard de gerencia
+    "DASH_EQUILIBRIO": ("51400", "dec", "Dashboard: punto de equilibrio mensual, venta con IGV (S/)"),
+    "DASH_META_MENSUAL": ("60000", "dec", "Dashboard: meta de venta mensual (S/); 2027: 60,000"),
     # Cierre
     "CIERRE_BLOQUEA_PENDIENTES": ("1", "bool", "No cerrar el mes si hay tareas pendientes de revisión"),
     "INICIO_PROGRAMA": ("2026-12-01", "str", "Fecha de inicio de Puntos IC"),

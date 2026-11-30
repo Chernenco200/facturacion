@@ -107,10 +107,10 @@ class PermisosPorRolTests(TestCase):
         cliente.refresh_from_db()
         self.assertIsNone(cliente.renovacion_descartada)
 
-    def test_taller_sigue_usando_ordenes_y_dashboard(self):
+    def test_taller_no_ve_datos_del_dashboard(self):
         self.entrar("TALLER")
 
-        self.assertEqual(self.client.get("/dashboard/data/").status_code, 200)
+        self.assertEqual(self.client.get("/dashboard/data/").status_code, 403)
 
     def test_vendedor_ve_ventas(self):
         self.entrar("VENDEDOR")

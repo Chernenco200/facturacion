@@ -1,274 +1,275 @@
 {% extends 'core/base.html' %}
+{% load static dashboard_fmt %}
 
-{% load static %}
-
-{% block title %}Registro de Cliente{% endblock %}
+{% block title %}Dashboard · Óptica IC{% endblock %}
 
 {% block content %}
-<!DOCTYPE html>
-<html lang="es">
-<head>
-  <meta charset="utf-8"/>
-  <meta name="viewport" content="width=device-width, initial-scale=1"/>
-  <title>Dashboard - Óptica</title>
+<style>
+  .dsh{color:#1B2438;display:flex;flex-direction:column;gap:18px;margin-bottom:40px}
+  .dsh .card-d{background:#fff;border:1px solid #E1E6EE;border-radius:14px;padding:18px;min-width:0}
+  .dsh .lbl{font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#56627A}
+  .dsh .sub{font-size:13px;color:#56627A}
+  .dsh .num{font-size:28px;font-weight:700;line-height:1.15;margin-top:4px}
+  .dsh .pill{border:1px solid #CBD3E0;background:#fff;color:#2B3650;border-radius:999px;padding:6px 14px;font-size:13px;font-weight:500;text-decoration:none;display:inline-block}
+  .dsh .pill.on{background:#12284A;border-color:#12284A;color:#fff}
+  .dsh .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+  .dsh .grid4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+  .dsh .row-f{display:flex;flex-wrap:wrap;gap:16px}
+  .dsh .tile{background:#F3F5F8;border-radius:10px;padding:14px}
+  .dsh .ok{color:#1D6FD8}.dsh .mal{color:#C2410C}
+  .dsh table{width:100%;font-size:13px;border-collapse:collapse}
+  .dsh th{font-size:12px;font-weight:600;color:#56627A;padding:8px 6px;border-bottom:1px solid #E1E6EE;text-align:left}
+  .dsh td{padding:9px 6px;border-bottom:1px solid #EEF1F5}
+  .dsh .barra{height:10px;background:#EEF1F5;border-radius:5px;position:relative}
+  .dsh .barra>div{height:100%;border-radius:5px}
+  .dsh .estado{font-size:12px;font-weight:600;padding:3px 8px;border-radius:999px}
+  .dsh .e-Cumplido,.dsh .e-Bien{background:#DCEBFB;color:#1554A8}
+  .dsh .e-Atrasado{background:#FDE8DC;color:#9A3412}
+  .dsh .metas{background:#12284A;color:#fff;border-radius:14px;padding:20px}
+  .dsh .metas .lbl{color:#AFC0DA}
+  .dsh .marca{position:absolute;top:0;transform:translateX(-50%);font-size:12px;color:#D5DFEE;border-left:2px solid #fff;padding-left:4px;line-height:1.3;white-space:nowrap}
+  .dsh .marca.meta{border-color:#5BB4F0;color:#A9D8F7}
+  .dsh .d-flex{display:flex}.dsh .flex-wrap{flex-wrap:wrap}.dsh .flex-grow-1{flex-grow:1}
+  .dsh .align-items-center{align-items:center}.dsh .align-items-end{align-items:flex-end}.dsh .align-items-baseline{align-items:baseline}
+  .dsh .justify-content-between{justify-content:space-between}
+  .dsh .gap-1{gap:4px}.dsh .gap-2{gap:8px}.dsh .gap-3{gap:16px}.dsh .gap-4{gap:24px}
+  .dsh .marca.fin{transform:translateX(-100%);border-left:0;border-right:2px solid #fff;padding:0 4px 0 0;text-align:right}
+  @media (max-width: 900px){.dsh .grid3,.dsh .grid4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  @media (max-width: 560px){
+    .dsh .grid3,.dsh .grid4{grid-template-columns:minmax(0,1fr)}
+    .dsh .marca{font-size:10px}.dsh .marca br,.dsh .marca .nom{display:none}
+    .dsh .paso{grid-template-columns:minmax(0,1fr) 120px !important}.dsh .paso>div:nth-child(2){grid-column:1 / -1;order:3}
+    .dsh .tabla-v{min-width:640px}
+  }
+</style>
 
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<div class="dsh">
 
-  <style>
-    .kpi-card { border-radius: 14px; }
-    .kpi-title { font-size: .85rem; opacity: .75; }
-    .kpi-value { font-size: 1.35rem; font-weight: 700; }
-    .table-sm td, .table-sm th { padding: .35rem .45rem; }
-    .chart-box { height: 280px; }
-  </style>
-</head>
-
-<body class="bg-light">
-  <div class="container-fluid py-3">
-
-    <div class="d-flex flex-wrap gap-2 align-items-center justify-content-between mb-3">
+  <!-- Encabezado y periodo -->
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
+    <div class="d-flex align-items-center gap-3">
+      <img src="{% static 'core/img/logo_tv.png' %}" alt="Óptica IC" style="height:46px;width:auto">
       <div>
-        <h3 class="mb-0">Dashboard</h3>
-        <small class="text-muted" id="rangeLabel">Rango: -</small>
-      </div>
-
-      <div class="d-flex gap-2">
-        <select id="preset" class="form-select">
-          <option value="today">Hoy</option>
-          <option value="week">Semana</option>
-          <option value="month" selected>Mes</option>
-        </select>
-        <button class="btn btn-dark" id="btnRefresh">Actualizar</button>
+        <div style="font-size:24px;font-weight:800;color:#12284A">Dashboard</div>
+        <div class="sub">{{ d.desde|date:"d/m/Y" }}{% if d.hasta != d.desde %} al {{ d.hasta|date:"d/m/Y" }}{% endif %}</div>
       </div>
     </div>
-
-    <!-- KPIs -->
-    <div class="row g-3 mb-3">
-      <div class="col-12 col-md-3">
-        <div class="card kpi-card shadow-sm">
-          <div class="card-body">
-            <div class="kpi-title">Ventas (Hoy)</div>
-            <div class="kpi-value" id="kpiVentasHoy">S/ 0.00</div>
-          </div>
-        </div>
-      </div>
-      <div class="col-12 col-md-3">
-        <div class="card kpi-card shadow-sm">
-          <div class="card-body">
-            <div class="kpi-title">Tickets (Hoy)</div>
-            <div class="kpi-value" id="kpiTicketsHoy">0</div>
-          </div>
-        </div>
-      </div>
-      <div class="col-12 col-md-3">
-        <div class="card kpi-card shadow-sm">
-          <div class="card-body">
-            <div class="kpi-title">Saldo pendiente (Hoy)</div>
-            <div class="kpi-value" id="kpiSaldoHoy">S/ 0.00</div>
-          </div>
-        </div>
-      </div>
-      <div class="col-12 col-md-3">
-        <div class="card kpi-card shadow-sm">
-          <div class="card-body">
-            <div class="kpi-title">Ventas (Mes)</div>
-            <div class="kpi-value" id="kpiVentasMes">S/ 0.00</div>
-            <div class="small text-muted">Ticket prom: <span id="kpiTicketProm">S/ 0.00</span></div>
-          </div>
-        </div>
-      </div>
+    <div class="d-flex flex-wrap gap-2 align-items-center">
+      {% for clave, nombre in d.periodos %}
+        {% if clave != "fechas" %}
+          <a class="pill {% if d.preset == clave %}on{% endif %}" href="?periodo={{ clave }}">{{ nombre }}</a>
+        {% endif %}
+      {% endfor %}
+      <form method="get" class="d-flex flex-wrap gap-1 align-items-center">
+        <input type="hidden" name="periodo" value="fechas">
+        <label class="visually-hidden" for="f-desde">Desde</label>
+        <input id="f-desde" type="date" name="desde" class="form-control form-control-sm" style="width:auto" value="{{ d.desde|date:'Y-m-d' }}">
+        <label class="visually-hidden" for="f-hasta">Hasta</label>
+        <input id="f-hasta" type="date" name="hasta" class="form-control form-control-sm" style="width:auto" value="{{ d.hasta|date:'Y-m-d' }}">
+        <button type="submit" class="pill {% if d.preset == 'fechas' %}on{% endif %}">Ver fechas</button>
+      </form>
     </div>
-
-    <!-- Cobros por medio (hoy) -->
-    <div class="row g-3 mb-3">
-      <div class="col-12">
-        <div class="card shadow-sm">
-          <div class="card-body d-flex flex-wrap gap-3 align-items-center">
-            <div class="fw-bold">Cobros (Hoy):</div>
-            <div>Efectivo: <span class="fw-bold" id="cobroEF">S/ 0.00</span></div>
-            <div>Yape: <span class="fw-bold" id="cobroYAPE">S/ 0.00</span></div>
-            <div>Plin: <span class="fw-bold" id="cobroPLIN">S/ 0.00</span></div>
-            <div>Tarjeta: <span class="fw-bold" id="cobroTARJETA">S/ 0.00</span></div>
-            <div>Transferencia: <span class="fw-bold" id="cobroTRANSFERENCIA">S/ 0.00</span></div>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Charts: Ventas -->
-    <div class="row g-3 mb-3">
-      <div class="col-12 col-lg-7">
-        <div class="card shadow-sm">
-          <div class="card-header bg-white fw-bold">Ventas por día</div>
-          <div class="card-body">
-            <div class="chart-box">
-              <canvas id="chartVentasDia"></canvas>
-            </div>
-          </div>
-        </div>
-      </div>
-      <div class="col-12 col-lg-5">
-        <div class="card shadow-sm">
-          <div class="card-header bg-white fw-bold">Ventas por categoría</div>
-          <div class="card-body">
-            <div class="chart-box">
-              <canvas id="chartVentasCat"></canvas>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Lunas -->
-    <div class="row g-3 mb-3">
-      <div class="col-12">
-        <div class="card shadow-sm">
-          <div class="card-header bg-white fw-bold">Lunas (Distribución)</div>
-          <div class="card-body">
-            <div class="row g-3">
-              <div class="col-12 col-lg-4">
-                <div class="chart-box"><canvas id="chartLunasEnfoque"></canvas></div>
-              </div>
-              <div class="col-12 col-lg-4">
-                <div class="chart-box"><canvas id="chartLunasMaterial"></canvas></div>
-              </div>
-              <div class="col-12 col-lg-4">
-                <div class="chart-box"><canvas id="chartLunasTrat"></canvas></div>
-              </div>
-            </div>
-            <small class="text-muted" id="lunasNota"></small>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Taller / Biselado + SLA LISTO -->
-    <div class="row g-3 mb-3">
-      <div class="col-12 col-lg-7">
-        <div class="card shadow-sm">
-          <div class="card-header bg-white fw-bold">Taller - Biselado</div>
-          <div class="card-body">
-            <div class="d-flex flex-wrap gap-4 mb-2">
-              <div>Promedio: <span class="fw-bold" id="biselAvg">0</span> min</div>
-              <div>Mediana: <span class="fw-bold" id="biselMed">0</span> min</div>
-            </div>
-            <div class="chart-box mb-3">
-              <canvas id="chartBiseladoSerie"></canvas>
-            </div>
-
-            <div class="row g-3">
-              <div class="col-12 col-lg-6">
-                <div class="fw-bold mb-1">En biselado (ahora)</div>
-                <div class="table-responsive">
-                  <table class="table table-sm table-striped">
-                    <thead><tr><th>Ticket</th><th>Cliente</th><th>Inicio</th><th>Min</th></tr></thead>
-                    <tbody id="tblEnBiselado"></tbody>
-                  </table>
-                </div>
-              </div>
-              <div class="col-12 col-lg-6">
-                <div class="fw-bold mb-1">Top 5 más lentas</div>
-                <div class="table-responsive">
-                  <table class="table table-sm table-striped">
-                    <thead><tr><th>Ticket</th><th>Cliente</th><th>Min</th></tr></thead>
-                    <tbody id="tblBiselTop"></tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-
-          </div>
-        </div>
-      </div>
-
-      <div class="col-12 col-lg-5">
-        <div class="card shadow-sm">
-          <div class="card-header bg-white fw-bold">Entregas a destiempo (contra LISTO)</div>
-          <div class="card-body">
-            <div class="d-flex flex-wrap gap-4 mb-2">
-              <div>A tiempo: <span class="fw-bold" id="slaATiempo">0</span></div>
-              <div>Tarde: <span class="fw-bold" id="slaTarde">0</span></div>
-              <div>Retraso prom: <span class="fw-bold" id="slaProm">0</span> min</div>
-            </div>
-
-            <div class="chart-box mb-3">
-              <canvas id="chartSLA"></canvas>
-            </div>
-
-            <div class="fw-bold mb-1">Top tardíos</div>
-            <div class="table-responsive">
-              <table class="table table-sm table-striped">
-                <thead><tr><th>Ticket</th><th>Cliente</th><th>Min tarde</th></tr></thead>
-                <tbody id="tblSLATop"></tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Inventario + Caja -->
-    <div class="row g-3 mb-3">
-      <div class="col-12 col-lg-6">
-        <div class="card shadow-sm">
-          <div class="card-header bg-white fw-bold">Inventario</div>
-          <div class="card-body">
-            <div class="fw-bold mb-1">Stock crítico</div>
-            <div class="table-responsive mb-3">
-              <table class="table table-sm table-striped">
-                <thead><tr><th>Cód</th><th>Producto</th><th>Stock</th></tr></thead>
-                <tbody id="tblStockCrit"></tbody>
-              </table>
-            </div>
-
-            <div class="fw-bold mb-1">Top vendidos</div>
-            <div class="table-responsive">
-              <table class="table table-sm table-striped">
-                <thead><tr><th>Cód</th><th>Producto</th><th>Cant</th></tr></thead>
-                <tbody id="tblTopVendidos"></tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div class="col-12 col-lg-6">
-        <div class="card shadow-sm">
-          <div class="card-header bg-white fw-bold">Caja (ingresos vs egresos)</div>
-          <div class="card-body">
-            <div class="mb-2">Gastos (rango): <span class="fw-bold" id="gastosRango">S/ 0.00</span></div>
-            <div class="chart-box">
-              <canvas id="chartCaja"></canvas>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Cobranzas -->
-    <div class="row g-3">
-      <div class="col-12">
-        <div class="card shadow-sm">
-          <div class="card-header bg-white fw-bold">Cobranzas (Top deudores)</div>
-          <div class="card-body">
-            <div class="table-responsive">
-              <table class="table table-sm table-striped">
-                <thead><tr><th>Cliente</th><th>Teléfono</th><th>Saldo</th></tr></thead>
-                <tbody id="tblDeudores"></tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-
   </div>
 
-  <script src="{% static 'core/js/dashboard.js' %}"></script>
-</body>
-</html>
+  <!-- Metas del mes -->
+  {% with m=d.metas %}
+  <section class="metas">
+    <div class="d-flex flex-wrap justify-content-between align-items-end gap-4">
+      <div>
+        <div class="lbl">Venta de {{ m.mes }}</div>
+        <div style="font-size:42px;font-weight:800;line-height:1.1">{{ m.venta|soles }}</div>
+        <div style="font-size:14px;color:#D5DFEE">{{ m.dias_pasados }} de {{ m.dias_mes }} días · {{ m.tickets }} tickets</div>
+      </div>
+      <div class="d-flex flex-wrap gap-4">
+        {% if m.en_curso %}
+        <div>
+          <div class="lbl">Proyección al cierre</div>
+          <div style="font-size:26px;font-weight:700">{{ m.proyeccion|soles }}</div>
+          {% if m.proyeccion_vs_equilibrio < 0 %}
+            <div style="font-size:13px;color:#FFB38A">{{ m.proyeccion_vs_equilibrio|absoluto|soles }} bajo el equilibrio</div>
+          {% else %}
+            <div style="font-size:13px;color:#A9D8F7">{{ m.proyeccion_vs_equilibrio|soles }} sobre el equilibrio</div>
+          {% endif %}
+        </div>
+        {% endif %}
+        <div>
+          <div class="lbl">vs. {{ m.mes|slice:":3" }} {{ m.corte.year|add:"-1" }} (mismos días)</div>
+          {% if m.vs_ant is not None %}
+            <div style="font-size:26px;font-weight:700;color:{% if m.vs_ant < 0 %}#FFB38A{% else %}#A9D8F7{% endif %}">{% if m.vs_ant > 0 %}+{% endif %}{{ m.vs_ant|stringformat:".1f" }}%</div>
+          {% else %}
+            <div style="font-size:26px;font-weight:700">—</div>
+          {% endif %}
+          <div style="font-size:13px;color:#D5DFEE">{{ m.venta_ant|soles }} el año pasado</div>
+        </div>
+        <div>
+          {% if m.equilibrio_alcanzado %}
+            <div class="lbl">Equilibrio</div>
+            <div style="font-size:26px;font-weight:700;color:#A9D8F7">Superado</div>
+            <div style="font-size:13px;color:#D5DFEE">ritmo {{ m.ritmo|soles }} / día</div>
+          {% elif m.en_curso %}
+            <div class="lbl">Para llegar al equilibrio</div>
+            <div style="font-size:26px;font-weight:700">{{ m.por_dia_equilibrio|soles }} / día</div>
+            <div style="font-size:13px;color:#D5DFEE">ritmo actual {{ m.ritmo|soles }} / día</div>
+          {% else %}
+            <div class="lbl">Equilibrio</div>
+            <div style="font-size:26px;font-weight:700;color:#FFB38A">No alcanzado</div>
+            <div style="font-size:13px;color:#D5DFEE">faltaron {{ m.proyeccion_vs_equilibrio|absoluto|soles }}</div>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+    <div style="margin-top:18px">
+      <div style="position:relative;height:18px;background:#2A4370;border-radius:9px;overflow:hidden">
+        <div style="position:absolute;left:0;top:0;bottom:0;width:{{ m.pos_venta|stringformat:'.1f' }}%;background:#5BB4F0;border-radius:9px"></div>
+        {% if m.en_curso %}
+        <div style="position:absolute;left:{{ m.pos_venta|stringformat:'.1f' }}%;top:0;bottom:0;width:{{ m.ancho_proyeccion|stringformat:'.1f' }}%;background:repeating-linear-gradient(45deg,#5BB4F055 0 6px,transparent 6px 12px)"></div>
+        {% endif %}
+      </div>
+      <div style="position:relative;height:62px">
+        {% for mk in m.marcas %}
+          <div class="marca {% if mk.tipo == 'meta' %}meta{% endif %} {% if mk.pos > 94 %}fin{% endif %}" style="left:{{ mk.pos|stringformat:'.1f' }}%">{{ mk.k }}<br><span class="nom">{{ mk.label }}</span></div>
+        {% endfor %}
+        <div style="position:absolute;top:42px;left:{{ m.equilibrio_pos|stringformat:'.1f' }}%;transform:translateX(-50%);font-size:12px;font-weight:700;color:#FFB38A;white-space:nowrap">▲ {{ m.equilibrio|soles }} equilibrio</div>
+      </div>
+      <div style="font-size:12px;color:#AFC0DA">Barra sólida: vendido{% if m.en_curso %} · rayada: proyección al ritmo actual{% endif %}</div>
+    </div>
+  </section>
+  {% endwith %}
 
+  <!-- Indicadores del periodo -->
+  {% with z=d.mezcla zc=d.mezcla_comp za=d.mezcla_anio c=d.clientes %}
+  <section class="grid3">
+    <div class="card-d"><div class="lbl">Ticket promedio</div><div class="num">{{ d.ticket_promedio|soles }}</div><div class="sub">{{ d.comp_txt }}: {{ d.ticket_promedio_comp|soles }}</div></div>
+    <div class="card-d"><div class="lbl">Clientes</div><div class="num">{{ c.nuevos }} nuevos</div><div class="sub">{{ c.recurrentes }} recurrentes ({{ c.pct_recurrentes }}%)</div></div>
+    <div class="card-d"><div class="lbl">Montura de marca</div>
+      <div class="d-flex align-items-baseline gap-2" style="margin-top:4px"><span class="num" style="margin:0">{{ z.marca_unidades }}</span><span class="sub">unidades de {{ z.monturas }} monturas ({{ z.marca_pct_unidades }}%)</span></div>
+      <div class="sub">{{ z.marca_monto|soles }}, {{ z.marca_pct_venta|stringformat:".1f" }}% de la venta · {{ d.comp_txt }}: {{ zc.marca_unidades }} unid., {{ zc.marca_monto|soles }}</div></div>
+    <div class="card-d"><div class="lbl">Lunas Blue o foto</div><div class="num">{{ z.blue_foto_pct }}%</div><div class="sub">de los tickets</div></div>
+    <div class="card-d"><div class="lbl">Monofocal digital</div>
+      <div class="d-flex align-items-baseline gap-2" style="margin-top:4px"><span class="num {% if not z.mono_digital.tickets %}mal{% endif %}" style="margin:0">{{ z.mono_digital.tickets }}</span><span class="sub">tickets · {{ z.mono_digital.monto|soles }}</span></div>
+      <div class="sub">{{ d.comp_txt }}: {{ zc.mono_digital.tickets }} · en {{ d.hasta.year }}: {{ za.mono_digital.tickets }} tickets, {{ za.mono_digital.monto|soles }}</div></div>
+    <div class="card-d"><div class="lbl">Multifocal digital</div>
+      <div class="d-flex align-items-baseline gap-2" style="margin-top:4px"><span class="num {% if not z.multi_digital.tickets %}mal{% endif %}" style="margin:0">{{ z.multi_digital.tickets }}</span><span class="sub">tickets · {{ z.multi_digital.monto|soles }}</span></div>
+      <div class="sub">{{ d.comp_txt }}: {{ zc.multi_digital.tickets }}, {{ zc.multi_digital.monto|soles }} · en {{ d.hasta.year }}: {{ za.multi_digital.tickets }}, {{ za.multi_digital.monto|soles }}</div></div>
+  </section>
+  {% endwith %}
 
+  <!-- Venta por día y últimos meses -->
+  <section class="row-f">
+    <div class="card-d" style="flex:999 1 540px">
+      <div class="d-flex flex-wrap justify-content-between gap-2">
+        <div><span style="font-weight:700">Venta por {% if d.unidad_serie == 'dia' %}día{% else %}mes{% endif %}</span> <span class="sub">· total {{ d.venta|soles }} en {{ d.tickets }} tickets</span></div>
+        <div class="sub" style="font-size:12px">línea: {{ d.linea_valor|soles }} {% if d.unidad_serie == 'dia' %}/ día{% else %}/ mes{% endif %} para el equilibrio</div>
+      </div>
+      <div style="position:relative;height:190px;margin-top:14px;display:flex;align-items:flex-end;gap:4px;border-bottom:1px solid #CBD3E0">
+        <div style="position:absolute;left:0;right:0;bottom:{{ d.linea_px }}px;border-top:2px dashed #C2410C"></div>
+        {% for s in d.serie %}
+          <div style="flex:1;min-width:0;height:{{ s.h }}px;background:{% if s.sabado %}#12284A{% else %}#6F86B0{% endif %};border-radius:4px 4px 0 0" title="{{ s.titulo }}"></div>
+        {% endfor %}
+      </div>
+      <div style="display:flex;gap:4px;margin-top:4px">
+        {% for s in d.serie %}<div style="flex:1;min-width:0;text-align:center;font-size:11px;overflow:hidden;color:{% if s.sabado %}#12284A;font-weight:700{% else %}#56627A{% endif %}">{{ s.label }}</div>{% endfor %}
+      </div>
+      {% if d.mejor %}<div class="sub" style="font-size:12px;margin-top:8px">{% if d.unidad_serie == 'dia' %}Barras más oscuras: sábados. {% endif %}Mejor {% if d.unidad_serie == 'dia' %}día{% else %}mes{% endif %}: {{ d.mejor.titulo }}.</div>{% endif %}
+    </div>
+    <div class="card-d" style="flex:1 1 320px">
+      <div style="font-weight:700">Últimos 6 meses</div>
+      <div style="display:flex;flex-direction:column;gap:10px;margin-top:14px">
+        {% for x in d.meses %}
+          <div style="display:grid;grid-template-columns:44px minmax(0,1fr) 72px;gap:8px;align-items:center;font-size:13px">
+            <div class="sub">{{ x.mes }}</div>
+            <div style="position:relative;height:16px;background:#EEF1F5;border-radius:4px">
+              <div style="height:100%;width:{{ x.w|stringformat:'.1f' }}%;background:{% if x.supera %}#1D6FD8{% elif x.parcial %}#C9D2E1{% else %}#9AA9C4{% endif %};border-radius:4px"></div>
+              <div style="position:absolute;top:-3px;bottom:-3px;left:{{ d.equilibrio_w|stringformat:'.1f' }}%;border-left:2px dashed #C2410C"></div>
+            </div>
+            <div style="text-align:right;font-weight:600">{{ x.k }}</div>
+          </div>
+        {% endfor %}
+      </div>
+      <div class="sub" style="font-size:12px;margin-top:10px">Línea: equilibrio {{ d.metas.equilibrio|soles }}. Azul: lo superó.{% for x in d.meses %}{% if x.parcial %} {{ x.mes }} parcial.{% endif %}{% endfor %}</div>
+    </div>
+  </section>
+
+  <!-- Vendedores -->
+  <section class="card-d">
+    <div class="d-flex flex-wrap justify-content-between gap-2">
+      <div style="font-weight:700">Ventas por vendedor</div>
+      {% if d.esperado is not None %}<div class="sub" style="font-size:12px">A la fecha se espera {{ d.esperado }}% de la venta mínima</div>{% endif %}
+    </div>
+    <div style="overflow-x:auto;margin-top:8px">
+      <table class="tabla-v">
+        <thead><tr><th>Vendedor</th><th>Venta</th><th>Tickets</th><th>Ticket prom.</th>{% if d.esperado is not None %}<th style="width:34%">Avance de su venta mínima (Puntos IC)</th><th>Estado</th>{% endif %}</tr></thead>
+        <tbody>
+          {% for v in d.vendedores %}
+          <tr>
+            <td style="font-weight:600">{{ v.nombre }}</td><td>{{ v.venta|soles }}</td><td>{{ v.tickets }}</td><td>{{ v.promedio|soles }}</td>
+            {% if d.esperado is not None %}
+            <td>
+              {% if v.minimo %}
+              <div class="d-flex align-items-center gap-2">
+                <div class="barra flex-grow-1"><div style="width:{{ v.w }}%;background:{% if v.estado == 'Atrasado' %}#C2410C{% else %}#1D6FD8{% endif %}"></div><div style="position:absolute;left:{{ d.esperado }}%;top:-3px;bottom:-3px;border-left:2px solid #56627A"></div></div>
+                <span class="sub" style="font-size:12px;white-space:nowrap">{{ v.pct }}% de {{ v.minimo|soles }}</span>
+              </div>
+              {% else %}<span class="sub" style="font-size:12px">sin requisito</span>{% endif %}
+            </td>
+            <td>{% if v.estado %}<span class="estado e-{{ v.estado }}">{{ v.estado }}</span>{% else %}<span class="sub">—</span>{% endif %}</td>
+            {% endif %}
+          </tr>
+          {% empty %}
+          <tr><td colspan="6" class="sub">Sin ventas en el periodo.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Operación -->
+  {% with o=d.operacion oc=d.operacion_comp %}
+  <section class="card-d" style="display:flex;flex-direction:column;gap:16px">
+    <div class="d-flex flex-wrap justify-content-between gap-2 align-items-baseline">
+      <div style="font-weight:700">Operación</div>
+      <div class="sub">Órdenes con lunas del periodo ({{ o.ordenes }})</div>
+    </div>
+    <div class="grid4">
+      <div class="tile"><div class="lbl">Listos a tiempo</div>
+        <div style="font-size:28px;font-weight:800;margin-top:4px" class="{% if o.puntualidad is not None and o.puntualidad >= 90 %}ok{% elif o.puntualidad is not None %}mal{% endif %}">{% if o.puntualidad is not None %}{{ o.puntualidad }}%{% else %}—{% endif %}</div>
+        <div class="sub">{{ o.a_tiempo }} de {{ o.medidos }} · {{ d.comp_txt }}: {% if oc.puntualidad is not None %}{{ oc.puntualidad }}%{% else %}—{% endif %}</div></div>
+      <div class="tile"><div class="lbl">Atrasados</div>
+        <div style="font-size:28px;font-weight:800;margin-top:4px">{{ o.atrasados }}</div>
+        <div class="sub">{% if o.atrasados %}atraso típico {{ o.atraso_tipico_h }} h · el mayor {{ o.atraso_max_h }} h{% else %}ninguno{% endif %}</div></div>
+      <div class="tile"><div class="lbl">Vencidas sin terminar</div>
+        <div style="font-size:28px;font-weight:800;margin-top:4px" class="{% if d.vencidas %}mal{% else %}ok{% endif %}">{{ d.vencidas }}</div>
+        <div class="sub">ahora: pasó la hora prometida y no están listas</div></div>
+      <div class="tile"><div class="lbl">Registro completo</div>
+        <div style="font-size:28px;font-weight:800;margin-top:4px" class="{% if o.completas_pct is not None and o.completas_pct >= 90 %}ok{% elif o.completas_pct is not None %}mal{% endif %}">{% if o.completas_pct is not None %}{{ o.completas_pct }}%{% else %}—{% endif %}</div>
+        <div class="sub">{{ o.completas }} de {{ o.ordenes }} con los 5 pasos · {{ d.comp_txt }}: {% if oc.completas_pct is not None %}{{ oc.completas_pct }}%{% else %}—{% endif %}</div></div>
+    </div>
+    <div class="row-f" style="gap:24px">
+      <div style="flex:999 1 500px;min-width:0">
+        <div style="font-size:13px;font-weight:600;margin-bottom:10px">Pasos marcados en el sistema</div>
+        <div style="display:flex;flex-direction:column;gap:9px">
+          {% for p in o.pasos %}
+          <div class="paso" style="display:grid;grid-template-columns:150px minmax(0,1fr) 140px;gap:10px;align-items:center;font-size:13px">
+            <div>{{ p.nombre }}</div>
+            <div class="barra" style="height:12px"><div style="width:{{ p.pct }}%;background:{% if p.nivel == 'ok' %}#1D6FD8{% elif p.nivel == 'medio' %}#6F86B0{% else %}#C2410C{% endif %}"></div></div>
+            <div class="sub"><b style="color:#1B2438">{{ p.pct }}%</b> · {{ p.txt }}</div>
+          </div>
+          {% endfor %}
+        </div>
+        {% if o.olvido %}<div class="sub" style="font-size:12px;margin-top:8px">{{ o.olvido.nombre }} es el paso que más se olvida: {{ o.olvido.faltan }} órdenes pasaron sin marcarlo.</div>{% endif %}
+      </div>
+      <div style="flex:1 1 250px;display:flex;flex-direction:column;gap:12px">
+        <div class="tile"><div class="lbl">Caja cerrada con arqueo</div>
+          <div style="font-size:24px;font-weight:800;margin-top:4px" class="{% if o.caja_cerradas == o.caja_dias %}ok{% else %}mal{% endif %}">{{ o.caja_cerradas }} de {{ o.caja_dias }} días</div>
+          <div class="sub">días con ventas</div></div>
+        <div class="tile"><div class="lbl">Tickets con celular del cliente</div>
+          <div style="font-size:24px;font-weight:800;margin-top:4px">{% if o.celular_pct is not None %}{{ o.celular_pct }}%{% else %}—{% endif %}</div>
+          <div class="sub">{{ o.con_celular }} de {{ o.tickets }} · {{ d.comp_txt }}: {% if oc.celular_pct is not None %}{{ oc.celular_pct }}%{% else %}—{% endif %}</div></div>
+      </div>
+    </div>
+  </section>
+  {% endwith %}
+
+  <div class="sub" style="font-size:12px">Desde 2026 solo cuenta el sistema nuevo. Punto de equilibrio, meta mensual y tramos del bono se cambian en Puntos IC › Configuración.</div>
+</div>
 {% endblock %}
-
