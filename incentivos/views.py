@@ -184,6 +184,8 @@ def tarea_detalle(request, pk):
         elif codigo == TipoTarea.TEL:
             tels = {k[4:]: v for k, v in request.POST.items() if k.startswith("tel_") and v.strip()}
             ok, msg = S.completar_tel(tarea, tels)
+        elif codigo == TipoTarea.MED:
+            ok, msg = S.completar_med(tarea, request.FILES, request.POST)
         (messages.success if ok else messages.error)(request, msg)
         if ok:
             if request.POST.get("seguir"):
@@ -206,6 +208,8 @@ def tarea_detalle(request, pk):
         ctx["clientes"] = Cliente.objects.filter(pk__in=tarea.datos.get("clientes", []))
     if codigo == TipoTarea.INV:
         ctx["unidad"] = P("INV_UNIDAD")
+    if codigo == TipoTarea.MED:
+        ctx["medidores"] = list(enumerate(P("MED_MEDIDORES")))
     ctx["minutos"] = tarea.minutos_trabajados
     return render(request, "incentivos/tarea.html", ctx)
 
@@ -321,7 +325,6 @@ def gerencia(request):
             "minutos": sum(qs.filter(justificada=False).values_list("minutos_tarde", flat=True)),
             "faltas": qs.filter(falta=True, justificada=False).count(),
             "justificadas": qs.filter(justificada=True).count(),
-            "refrigerio": qs.filter(minutos_refrigerio_exceso__gt=0).count(),
         })
     ctx = {
         "periodo": periodo,
@@ -368,7 +371,10 @@ def revision(request):
             S.eliminar(tarea, request.user, motivo)
             messages.warning(request, f"Eliminada y puntos revertidos: {tarea}")
         return redirect(request.get_full_path())
-    pendientes = S.pendientes_revision().select_related("tipo", "producto", "asignada_a").order_by("fin")
+    pendientes = list(S.pendientes_revision().select_related("tipo", "producto", "asignada_a").order_by("fin"))
+    for t in pendientes:
+        if t.tipo.codigo == TipoTarea.MED:
+            t.fotos_med = S.fotos_medidores(t)
     recientes = (Tarea.objects.filter(estado=Tarea.APROBADA, fin__gte=ahora() - timedelta(days=7))
                  .select_related("tipo", "producto", "asignada_a", "aprobada_por").order_by("-fin")[:150])
     return render(request, "incentivos/revision.html", {"pendientes": pendientes, "recientes": recientes})

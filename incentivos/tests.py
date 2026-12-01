@@ -290,3 +290,119 @@ class Cambios29NovTests(TestCase):
         with a_las(date(2026, 12, 3), 10):
             S._generar_inv(date(2026, 12, 3))
         self.assertFalse(Tarea.objects.filter(tipo__codigo="INV", estado="PENDIENTE").exists())
+
+
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import override_settings
+
+from incentivos.models import Alerta
+
+MEMORIA = {
+    "default": {"BACKEND": "django.core.files.storage.InMemoryStorage"},
+    "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+}
+
+
+def foto(contenido=b"foto", nombre="m.jpg"):
+    return SimpleUploadedFile(nombre, contenido, content_type="image/jpeg")
+
+
+@override_settings(STORAGES=MEMORIA)
+class Cambios01DicTests(TestCase):
+    def setUp(self):
+        self.u = User.objects.create_user("ana", password="x")
+        self.t = Trabajador.objects.create(usuario=self.u, nombre_vendedor="Ana")
+        self.dia = date(2026, 12, 7)
+        Turno.objects.create(usuario=self.u, fecha=self.dia, hora_entrada=time(9), hora_salida=time(19, 45))
+
+    # 1. Hora de Lima
+    def test_hora_de_lima(self):
+        from django.conf import settings
+        from django.utils import timezone
+
+        from core.models import TicketVenta
+
+        self.assertEqual(settings.TIME_ZONE, "America/Lima")
+        t = TicketVenta.objects.create(numero=1, total=10, a_cuenta=10, saldo=0, vendedor="Ana")
+        lima = S.ahora()
+        diferencia = abs((datetime.combine(lima.date(), t.hora_emision) - lima.replace(tzinfo=None)).total_seconds())
+        self.assertLess(diferencia, 120)
+        self.assertEqual(timezone.localdate(), lima.date())
+
+    # 2. Sin refrigerio
+    def test_no_se_marca_refrigerio(self):
+        with a_las(self.dia, 9):
+            S.marcar(self.u, "entrada")
+        with a_las(self.dia, 13):
+            ok, msg = S.marcar(self.u, "inicio_refrigerio")
+        self.assertFalse(ok)
+        with a_las(self.dia, 19, 50):
+            ok, _ = S.marcar(self.u, "salida")
+        self.assertTrue(ok)
+        a = Asistencia.objects.get(usuario=self.u, fecha=self.dia)
+        self.assertIsNone(a.inicio_refrigerio)
+        self.assertIsNotNone(a.salida)
+
+    def test_pantalla_de_marcar_sin_refrigerio(self):
+        from django.template.loader import get_template
+
+        html = open(get_template("incentivos/marcar.html").origin.name, encoding="utf-8").read()
+        self.assertNotIn("refrigerio", html.lower())
+        self.assertIn('value="salida"', html)
+
+    # 3. Medidores de luz
+    def test_medidores_una_vez_al_mes(self):
+        self.assertEqual(S.ventana_mensual(date(2026, 12, 20), "MED"), (date(2026, 12, 1), date(2026, 12, 2)))
+        with a_las(date(2026, 12, 1), 10):
+            self.assertEqual(S._generar_med(date(2026, 12, 1)), 1)
+            self.assertEqual(S._generar_med(date(2026, 12, 1)), 0)
+        tarea = Tarea.objects.get(tipo__codigo="MED")
+        self.assertEqual(tarea.fecha_limite, date(2026, 12, 2))
+        self.assertIn("Medidor 1", tarea.descripcion)
+
+    def test_medidores_vencidos_dejan_alerta(self):
+        with a_las(date(2026, 12, 1), 10):
+            S._generar_med(date(2026, 12, 1))
+        with a_las(date(2026, 12, 3), 10):
+            S._generar_med(date(2026, 12, 3))
+        self.assertFalse(Tarea.objects.filter(tipo__codigo="MED").exists())
+        self.assertTrue(Alerta.objects.filter(detalle__icontains="medidores").exists())
+
+    def test_medidores_salen_primero_en_la_cola(self):
+        Tarea.objects.create(tipo=TipoTarea.objects.get(codigo="TEL"), prioridad=1, datos={"clientes": []})
+        with a_las(date(2026, 12, 1), 10):
+            S._generar_med(date(2026, 12, 1))
+            with mock.patch.object(S, "generar_tareas"):
+                t, nueva = S.siguiente_tarea(self.u)
+        self.assertEqual(t.tipo.codigo, "MED")
+
+    def test_completar_medidores(self):
+        with a_las(date(2026, 12, 1), 10):
+            S._generar_med(date(2026, 12, 1))
+            with mock.patch.object(S, "generar_tareas"):
+                tarea, _ = S.siguiente_tarea(self.u)
+            ok, msg = S.completar_med(tarea, {"med_0": foto(b"a"), "med_1": foto(b"b")})
+            self.assertFalse(ok)
+            self.assertIn("Medidor 3", msg)
+            ok, _ = S.completar_med(tarea, {"med_0": foto(b"a"), "med_1": foto(b"b"), "med_2": foto(b"c")},
+                                    {"lectura_0": "1234"})
+        self.assertTrue(ok)
+        tarea.refresh_from_db()
+        self.assertEqual(tarea.estado, Tarea.TERMINADA)  # pasa por revisión
+        self.assertEqual(tarea.puntos, Decimal("3"))
+        self.assertEqual(len(tarea.datos["fotos"]), 3)
+        self.assertEqual(tarea.datos["fotos"][0]["lectura"], "1234")
+        self.assertEqual(len(S.fotos_medidores(tarea)), 3)
+        self.assertFalse(Alerta.objects.filter(tipo=Alerta.FOTO_REPETIDA).exists())
+
+    def test_foto_de_medidor_repetida(self):
+        anterior = Tarea.objects.create(tipo=TipoTarea.objects.get(codigo="MED"), estado=Tarea.APROBADA,
+                                        datos={"fotos": [{"hash": S.hash_archivo(foto(b"vieja"))}]})
+        tarea = Tarea.objects.create(tipo=TipoTarea.objects.get(codigo="MED"), asignada_a=self.u,
+                                     estado=Tarea.EN_CURSO)
+        with a_las(date(2027, 1, 4), 10):
+            tarea.inicio = S.ahora()
+            tarea.save()
+            S.completar_med(tarea, {"med_0": foto(b"vieja"), "med_1": foto(b"b"), "med_2": foto(b"c")})
+        self.assertTrue(Alerta.objects.filter(tipo=Alerta.FOTO_REPETIDA, tarea=tarea).exists())
+        self.assertNotEqual(anterior.pk, tarea.pk)

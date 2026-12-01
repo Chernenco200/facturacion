@@ -6,6 +6,7 @@ Todas las funciones que escriben usan transacciones cortas y no tocan
 tickets, detalles de venta ni kardex.
 """
 import hashlib
+import os
 import logging
 import re
 from datetime import date, datetime, timedelta
@@ -374,18 +375,22 @@ def _generar_wa_resp(fecha):
     return creadas
 
 
-def ventana_inventario(fecha):
-    """(inicio, fin) del conteo del mes: desde INV_DIA_INICIO (o el siguiente día que no sea
-    domingo ni feriado) durante INV_PLAZO_DIAS días."""
+def ventana_mensual(fecha, prefijo):
+    """(inicio, fin) de una tarea mensual: desde <prefijo>_DIA_INICIO (o el siguiente día que no
+    sea domingo ni feriado) durante <prefijo>_PLAZO_DIAS días."""
     import calendar
 
     from .horario import es_domingo_o_feriado
 
-    dia = min(max(1, P("INV_DIA_INICIO", fecha)), calendar.monthrange(fecha.year, fecha.month)[1])
+    dia = min(max(1, P(f"{prefijo}_DIA_INICIO", fecha)), calendar.monthrange(fecha.year, fecha.month)[1])
     inicio = fecha.replace(day=dia)
     while es_domingo_o_feriado(inicio) and inicio.month == fecha.month:
         inicio += timedelta(days=1)
-    return inicio, inicio + timedelta(days=max(1, P("INV_PLAZO_DIAS", fecha)) - 1)
+    return inicio, inicio + timedelta(days=max(1, P(f"{prefijo}_PLAZO_DIAS", fecha)) - 1)
+
+
+def ventana_inventario(fecha):
+    return ventana_mensual(fecha, "INV")
 
 
 def _generar_inv(fecha):
@@ -412,6 +417,31 @@ def _generar_inv(fecha):
     nuevas = [Tarea(tipo=t, exhibidor=ex, prioridad=1, fecha_limite=fin) for ex in P("INV_EXHIBIDORES")]
     Tarea.objects.bulk_create(nuevas)
     return len(nuevas)
+
+
+def _generar_med(fecha):
+    """
+    Fotos de los medidores de luz una vez al mes, en un plazo de MED_PLAZO_DIAS días.
+    Es una sola tarea con una foto por medidor. Si vence sin hacerse, se retira y queda
+    una alerta para la gerencia.
+    """
+    t = tipo(TipoTarea.MED)
+    if not t.activo:
+        return 0
+    inicio, fin = ventana_mensual(fecha, "MED")
+    del_mes = Tarea.objects.filter(tipo=t, creada__gte=rango_dia(primer_dia(fecha))[0])
+    if fecha > fin:
+        pendientes = list(del_mes.filter(estado=Tarea.PENDIENTE, inicio__isnull=True))
+        if pendientes:
+            Alerta.objects.create(fecha=fecha, tipo=Alerta.OTRO,
+                                  detalle="No se tomaron las fotos de los medidores de luz del mes")
+            Tarea.objects.filter(pk__in=[x.pk for x in pendientes]).delete()
+        return 0
+    if fecha < inicio or del_mes.exists():
+        return 0
+    Tarea.objects.create(tipo=t, prioridad=1, fecha_limite=fin,
+                         descripcion="Fotos de los medidores de luz: " + ", ".join(P("MED_MEDIDORES", fecha)))
+    return 1
 
 
 TEL_VALIDO = r"^\s*(\+?51)?\s*9[0-9]{8}\s*$"
@@ -468,7 +498,8 @@ def generar_tareas(fecha=None, forzar=False):
     for nombre, fn in (("FOTO", _generar_foto), ("COD", _generar_cod),
                        ("WA_LISTA", lambda: _generar_wa_lista(fecha)),
                        ("WA_RESP", lambda: _generar_wa_resp(fecha)),
-                       ("INV", lambda: _generar_inv(fecha)), ("TEL", _generar_tel)):
+                       ("INV", lambda: _generar_inv(fecha)), ("MED", lambda: _generar_med(fecha)),
+                       ("TEL", _generar_tel)):
         try:
             with transaction.atomic():
                 res[nombre] = fn()
@@ -527,8 +558,9 @@ def siguiente_tarea(usuario):
     candidatos = [
         base.filter(asignada_a=usuario).filter(Q(fecha_objetivo__isnull=True) | Q(fecha_objetivo=hoy_)),
         base.filter(asignada_a__isnull=True, tipo__codigo=TipoTarea.WA_RESP).order_by("referencia", "id"),
-        # Conteo de inventario del mes: sale antes que las demás tareas mientras dure su plazo
-        base.filter(asignada_a__isnull=True, tipo__codigo=TipoTarea.INV, fecha_limite__gte=hoy_).order_by("id"),
+        # Tareas del mes (inventario, medidores de luz): salen antes que las demás mientras dure su plazo
+        base.filter(asignada_a__isnull=True, tipo__codigo__in=TipoTarea.MENSUALES, fecha_limite__gte=hoy_)
+        .order_by("id"),
         base.filter(asignada_a__isnull=True).exclude(tipo__codigo=TipoTarea.WA_RESP)
         .order_by("tipo__prioridad", "prioridad", "id"),
     ]
@@ -762,6 +794,61 @@ def completar_inv(tarea, contadas, diferencias, nota=""):
     return True, "Conteo registrado. Queda pendiente de revisión."
 
 
+def _extension(nombre):
+    ext = os.path.splitext(nombre or "")[1].lower()
+    return ext if ext in (".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif") else ".jpg"
+
+
+def completar_med(tarea, archivos, lecturas=None):
+    """
+    archivos: {'med_0': UploadedFile, ...}, uno por medidor de MED_MEDIDORES.
+    lecturas: {'lectura_0': '12345', ...} (opcional, en kWh).
+    """
+    from django.core.files.storage import default_storage
+    from django.utils.text import slugify
+
+    lecturas = lecturas or {}
+    medidores = P("MED_MEDIDORES", fecha_local(tarea.inicio) or hoy())
+    faltan = [m for i, m in enumerate(medidores) if not archivos.get(f"med_{i}")]
+    if faltan:
+        return False, "Falta la foto de: " + ", ".join(faltan)
+    previos = set()
+    for d in (Tarea.objects.filter(tipo__codigo=TipoTarea.MED).exclude(pk=tarea.pk)
+              .values_list("datos", flat=True)):
+        previos.update(f.get("hash") for f in (d or {}).get("fotos", []))
+    fotos, repetidas, vistos = [], [], set()
+    mes = ahora().strftime("%Y-%m")
+    for i, nombre in enumerate(medidores):
+        f = archivos[f"med_{i}"]
+        h = hash_archivo(f)
+        if h in previos or h in vistos:
+            repetidas.append(nombre)
+        vistos.add(h)
+        ruta = default_storage.save(
+            f"incentivos/medidores/{mes}/{i + 1}-{slugify(nombre) or 'medidor'}{_extension(f.name)}", f)
+        lectura = (lecturas.get(f"lectura_{i}") or "").strip()
+        fotos.append({"medidor": nombre, "archivo": ruta, "hash": h, "lectura": lectura})
+    if repetidas:
+        Alerta.objects.create(fecha=hoy(), usuario=tarea.asignada_a, tipo=Alerta.FOTO_REPETIDA, tarea=tarea,
+                              detalle=("Medidores de luz: foto repetida (" + ", ".join(repetidas) + ")")[:255])
+    acreditar(tarea, tarea.tipo.puntos, f"Fotos de los medidores de luz ({mes})", datos={"fotos": fotos})
+    return True, "Fotos de los medidores guardadas. Quedan pendientes de revisión."
+
+
+def fotos_medidores(tarea):
+    """Fotos de una tarea MED con su link, para mostrarlas."""
+    from django.core.files.storage import default_storage
+
+    out = []
+    for f in (tarea.datos or {}).get("fotos", []):
+        try:
+            url = default_storage.url(f["archivo"])
+        except Exception:
+            url = ""
+        out.append({**f, "url": url})
+    return out
+
+
 def completar_tel(tarea, telefonos):
     """telefonos: {cliente_id: texto}. Guarda los válidos."""
     from core.models import Cliente
@@ -870,7 +957,7 @@ def _puntos_tardanza(minutos):
     return P("PTS_TARDE_MAS_15"), MovimientoPuntos.TARDANZA, f"Tardanza {minutos} min (día no cumplido)"
 
 
-ACCIONES = ("entrada", "inicio_refrigerio", "fin_refrigerio", "salida")
+ACCIONES = ("entrada", "salida")  # el refrigerio ya no se marca (01/12/2026)
 
 
 def marcar(usuario, accion, dispositivo="", ip=None):
@@ -883,7 +970,7 @@ def marcar(usuario, accion, dispositivo="", ip=None):
         asis, _ = Asistencia.objects.select_for_update().get_or_create(usuario=usuario, fecha=fecha)
         if getattr(asis, accion):
             return False, f"Ya marcaste {accion.replace('_', ' ')} hoy a las {a_lima(getattr(asis, accion)):%H:%M}."
-        orden = {"inicio_refrigerio": "entrada", "fin_refrigerio": "inicio_refrigerio", "salida": "entrada"}
+        orden = {"salida": "entrada"}
         previa = orden.get(accion)
         if previa and not getattr(asis, previa):
             return False, f"Primero marca {previa.replace('_', ' ')}."
@@ -910,17 +997,7 @@ def marcar(usuario, accion, dispositivo="", ip=None):
                 msg += " No tienes turno programado hoy (avisa a la gerencia)."
                 Alerta.objects.create(fecha=fecha, usuario=usuario, tipo=Alerta.OTRO,
                                       detalle="Marcó entrada sin turno programado")
-        if accion == "fin_refrigerio":
-            permitido = turno.minutos_refrigerio if turno else P("REFRIGERIO_LS")
-            exceso = minutos_entre(asis.inicio_refrigerio, momento) - permitido
-            if exceso > P("REFRIGERIO_TOLERANCIA_MIN"):
-                asis.minutos_refrigerio_exceso = exceso
-                pts = P("PTS_REFRIGERIO_TARDE")
-                registrar_movimiento(usuario, fecha, pts, MovimientoPuntos.TARDANZA,
-                                     detalle=f"Regreso tarde del refrigerio ({exceso} min)",
-                                     clave=f"refri-{usuario.pk}-{fecha}")
-                msg += f" Regreso tarde del refrigerio: {exceso} min ({pts:+} pts)."
-        if accion in ("inicio_refrigerio", "salida"):
+        if accion == "salida":
             t = tarea_en_curso(usuario)
             if t:
                 pausar(t)
@@ -935,7 +1012,7 @@ def justificar(asistencia, motivo, por):
         asistencia.cumplido = None
         asistencia.save(update_fields=["justificada", "motivo_justificacion", "cumplido"])
         u, f = asistencia.usuario_id, asistencia.fecha
-        for clave in (f"falta-{u}-{f}", f"punt-{u}-{f}", f"refri-{u}-{f}"):
+        for clave in (f"falta-{u}-{f}", f"punt-{u}-{f}", f"refri-{u}-{f}"):  # refri: marcaciones antiguas
             mov = MovimientoPuntos.objects.filter(clave=clave).first()
             if mov and mov.puntos < 0:
                 revertir_movimiento(mov, f"Justificado: {motivo}", por)

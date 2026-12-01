@@ -109,6 +109,12 @@ else:
         }
     }
 
+# ========= IDIOMA Y HORA =========
+# Hora de Perú todo el año (UTC-5, sin horario de verano).
+# Sin esta línea Django usaba la hora de Chicago, que de noviembre a marzo va una hora atrás.
+TIME_ZONE = "America/Lima"
+USE_TZ = True
+
 # ========= STATIC (Whitenoise) =========
 STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"

@@ -65,6 +65,11 @@ class BaseInventario(TestCase):
         PeriodoContable.objects.create(
             anio=hoy.year, mes=hoy.month, fecha_inicio=hoy.replace(day=1), fecha_fin=fin,
         )
+        # También el mes anterior: en las primeras horas del mes, "hace 2 horas" cae en ese mes
+        fin_ant = hoy.replace(day=1) - timedelta(days=1)
+        PeriodoContable.objects.create(
+            anio=fin_ant.year, mes=fin_ant.month, fecha_inicio=fin_ant.replace(day=1), fecha_fin=fin_ant,
+        )
         for codigo, tipo, nat in [
             ("20101", "ACTIVO", "DEUDORA"),
             ("65901", "GASTO", "DEUDORA"),

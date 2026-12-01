@@ -73,8 +73,8 @@
 </div>
 <div class="col-lg-7">
 <h5>Asistencia del mes</h5>
-<table class="table table-sm"><thead><tr><th>Trabajador</th><th>Tardanzas</th><th>Minutos</th><th>Faltas</th><th>Justificadas</th><th>Refrigerio tarde</th></tr></thead><tbody>
-{% for a in asistencia %}<tr><td>{{ a.trabajador.nombre_vendedor }}</td><td>{{ a.tardanzas }}</td><td>{{ a.minutos }}</td><td>{{ a.faltas }}</td><td>{{ a.justificadas }}</td><td>{{ a.refrigerio }}</td></tr>{% endfor %}
+<table class="table table-sm"><thead><tr><th>Trabajador</th><th>Tardanzas</th><th>Minutos</th><th>Faltas</th><th>Justificadas</th></tr></thead><tbody>
+{% for a in asistencia %}<tr><td>{{ a.trabajador.nombre_vendedor }}</td><td>{{ a.tardanzas }}</td><td>{{ a.minutos }}</td><td>{{ a.faltas }}</td><td>{{ a.justificadas }}</td></tr>{% endfor %}
 </tbody></table>
 <a href="{% url 'incentivos:asistencia' %}?mes={{ periodo|date:'Y-m' }}" class="small">Ver detalle y justificar →</a>
 </div>

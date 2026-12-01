@@ -14,6 +14,8 @@
         {% if t.producto.imagenF %}<img src="{{ t.producto.imagenF.url }}" style="height:80px">{% endif %}
         {% if t.producto.imagenD %}<img src="{{ t.producto.imagenD.url }}" style="height:80px">{% endif %}
         {% if t.producto.imagenL %}<img src="{{ t.producto.imagenL.url }}" style="height:80px">{% endif %}
+      {% elif t.fotos_med %}<small>Medidores de luz</small><br>
+        {% for f in t.fotos_med %}<a href="{{ f.url }}" target="_blank" class="d-inline-block text-center me-1 small"><img src="{{ f.url }}" style="height:80px" alt="{{ f.medidor }}"><br>{{ f.medidor }}{% if f.lectura %}: {{ f.lectura }}{% endif %}</a>{% endfor %}
       {% elif t.exhibidor %}{{ t.exhibidor }}: {{ t.datos.contadas }} contadas, {{ t.datos.diferencias }} con diferencia<br><small>{{ t.evidencia }}</small>
       {% else %}<small>{{ t.evidencia|urlize }}</small>{% endif %}
     </div>

@@ -53,6 +53,19 @@
     <div class="col-md-6"><label class="form-label">Detalle de diferencias</label><input type="text" name="nota" class="form-control" placeholder="Códigos con diferencia"></div>
   </div>
 
+{% elif codigo == "MED" %}
+  <p>Toma una foto clara de cada medidor de luz, donde se lean bien los números. Si puedes, escribe también la lectura (kWh). Plazo: hasta el {{ tarea.fecha_limite|date:"d/m" }}. La gerencia revisa las fotos.</p>
+  <div class="row g-3">
+    {% for i, nombre in medidores %}
+    <div class="col-md-4">
+      <label class="form-label fw-semibold" for="med_{{ i }}">{{ nombre }}</label>
+      <input id="med_{{ i }}" type="file" name="med_{{ i }}" accept="image/*" capture="environment" class="form-control" required>
+      <label class="form-label small mt-2" for="lectura_{{ i }}">Lectura (opcional)</label>
+      <input id="lectura_{{ i }}" type="text" name="lectura_{{ i }}" inputmode="numeric" class="form-control form-control-sm" placeholder="Ej. 12345">
+    </div>
+    {% endfor %}
+  </div>
+
 {% elif codigo == "TEL" %}
   <p>Corrige los teléfonos (9 dígitos, empieza con 9). Deja vacío si no lo encuentras.</p>
   <table class="table table-sm"><thead><tr><th>Cliente</th><th>DNI</th><th>Teléfono actual</th><th>Teléfono correcto</th></tr></thead><tbody>

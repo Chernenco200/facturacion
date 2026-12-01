@@ -66,8 +66,10 @@ class TipoTarea(models.Model):
     TEL = "TEL"
     EXAMEN = "EXAMEN"
     ASIGNADA = "ASIGNADA"
+    MED = "MED"  # fotos de los medidores de luz, una vez al mes
 
-    EN_COLA = (FOTO, COD, WA_LISTA, WA_RESP, INV, TEL)
+    EN_COLA = (FOTO, COD, WA_LISTA, WA_RESP, INV, TEL, MED)
+    MENSUALES = (INV, MED)  # salen primero en la cola mientras dura su plazo
     RESULTADOS = (REEL, CITA, RESENA, EXAMEN)
     # CITA = "Venta cerrada por WhatsApp" (la calcula el sistema cada noche)
 
