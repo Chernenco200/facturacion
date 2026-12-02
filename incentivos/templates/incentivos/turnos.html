@@ -1,27 +1,36 @@
 {% extends "core/base.html" %}
+{% load fechas_es %}
 {% block title %}Turnos{% endblock %}
 {% block content %}
 {% include "incentivos/_mensajes.html" %}
 {% with seccion="turnos" %}{% include "incentivos/_nav_gerencia.html" %}{% endwith %}
-<h3>Turnos · {{ periodo|date:"F Y"|capfirst }}</h3>
-<form method="get" class="d-flex gap-2 mb-3"><input type="month" name="mes" value="{{ periodo|date:'Y-m' }}" class="form-control" style="max-width:200px"><button class="btn btn-outline-secondary">Ver</button></form>
+<h3>Turnos · {{ periodo|mes_es }}</h3>
+<form method="get" class="d-flex gap-2 mb-3"><input type="month" name="mes" value="{{ periodo|date:'Y-m' }}" class="form-control" style="max-width:200px" aria-label="Mes"><button class="btn btn-outline-secondary">Ver</button></form>
 
+<div class="alert alert-light border small">
+  <b>Horario por defecto (se crea solo):</b> lunes a sábado {{ horario_ls }}, todo el equipo, un solo turno.<br>
+  <b>Domingos y feriados:</b> {{ horario_df }}, solo quienes programes aquí, con su día de descanso.<br>
+  El refrigerio no se marca.
+</div>
+
+{% if editable %}
 <form method="post" class="card mb-4"><div class="card-body">{% csrf_token %}<input type="hidden" name="mes" value="{{ periodo|date:'Y-m' }}">
-<h5>Generar turnos del mes</h5>
-<p class="small text-muted mb-2">Lunes a sábado {{ horario_ls }} todo el equipo. Domingos y feriados {{ horario_df }} solo quienes marques (los feriados salen en naranja).</p>
+<h5>Domingos, feriados y descansos</h5>
+<p class="small text-muted mb-2">Marca quién trabaja cada domingo o feriado (los feriados salen en naranja) y qué día descansa esa semana. Se guarda desde el {{ desde|date:"d/m" }}; los días que ya pasaron no cambian.</p>
 <div class="table-responsive"><table class="table table-sm align-middle"><thead><tr><th>Trabajador</th><th>Lunes a sábado</th><th>Domingos y feriados que trabaja</th><th>Descanso en la semana del domingo trabajado</th></tr></thead><tbody>
-{% for t in trabajadores %}<tr><td>{{ t.nombre_vendedor }}</td>
-<td><input type="checkbox" name="ls_{{ t.pk }}" checked></td>
-<td>{% for e in especiales %}<label class="me-2 small {% if e.feriado %}text-warning fw-bold{% endif %}"><input type="checkbox" name="dom_{{ t.pk }}_{{ e.fecha|date:'Y-m-d' }}"> {{ e.fecha|date:"D d/m" }}</label>{% endfor %}</td>
-<td><select name="desc_{{ t.pk }}" class="form-select form-select-sm"><option value="">Sin descanso extra</option>{% for n, nom in dias_semana %}<option value="{{ n }}">{{ nom }}</option>{% endfor %}</select></td></tr>{% endfor %}
+{% for f in filas_form %}<tr><td>{{ f.t.nombre_vendedor }}</td>
+<td><input type="checkbox" name="ls_{{ f.t.pk }}" aria-label="{{ f.t.nombre_vendedor }} trabaja de lunes a sábado" {% if f.ls %}checked{% endif %}></td>
+<td>{% for e in f.especiales %}<label class="me-2 small text-nowrap {% if e.feriado %}text-warning fw-bold{% endif %} {% if e.pasado %}text-muted{% endif %}"><input type="checkbox" name="dom_{{ f.t.pk }}_{{ e.fecha|date:'Y-m-d' }}" {% if e.marcado %}checked{% endif %} {% if e.pasado %}disabled{% endif %}> {{ e.fecha|dia_es }} {{ e.fecha|date:"d/m" }}</label> {% endfor %}</td>
+<td><select name="desc_{{ f.t.pk }}" class="form-select form-select-sm" aria-label="Descanso de {{ f.t.nombre_vendedor }}"><option value="">Sin descanso extra</option>{% for n, nom in dias_semana %}<option value="{{ n }}" {% if f.descanso == n %}selected{% endif %}>{{ nom }}</option>{% endfor %}</select></td></tr>{% endfor %}
 </tbody></table></div>
-<div class="form-check mb-2"><input class="form-check-input" type="checkbox" name="reemplazar" id="reemplazar"><label class="form-check-label" for="reemplazar">Reemplazar los turnos que ya existen en el mes</label></div>
-<button class="btn btn-primary">Generar</button>
+<button class="btn btn-primary">Guardar</button>
 <span class="small text-muted ms-2">Un día suelto se edita en Admin → Turnos. La lista de feriados está en Configuración (FERIADOS).</span>
 </div></form>
+{% endif %}
 
 <div class="table-responsive"><table class="table table-sm table-bordered small text-center">
-<thead><tr><th>Trabajador</th>{% for d in dias %}<th class="{% if d.especial %}table-warning{% endif %}">{{ d.fecha|date:"D"|slice:":2" }}<br>{{ d.fecha.day }}</th>{% endfor %}</tr></thead><tbody>
-{% for fila in tabla %}<tr><td class="text-start">{{ fila.trabajador.nombre_vendedor }}</td>{% for c in fila.celdas %}<td>{% if c %}{{ c.hora_entrada|time:"G" }}–{{ c.hora_salida|time:"G" }}{% else %}<span class="text-muted">·</span>{% endif %}</td>{% endfor %}</tr>{% endfor %}
+<thead><tr><th>Trabajador</th>{% for d in dias %}<th class="{% if d.especial %}table-warning{% endif %}">{{ d.fecha|dia_es:2 }}<br>{{ d.fecha.day }}</th>{% endfor %}</tr></thead><tbody>
+{% for fila in tabla %}<tr><td class="text-start">{{ fila.trabajador.nombre_vendedor }}</td>{% for c in fila.celdas %}<td class="text-nowrap">{% if c %}{{ c.hora_entrada|hora_corta }}–{{ c.hora_salida|hora_corta }}{% else %}<span class="text-muted" title="Descanso">·</span>{% endif %}</td>{% endfor %}</tr>{% endfor %}
 </tbody></table></div>
+<p class="small text-muted">· = no trabaja ese día.</p>
 {% endblock %}

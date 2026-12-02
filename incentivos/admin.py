@@ -59,7 +59,8 @@ class MovimientoPuntosAdmin(SoloLecturaMixin, admin.ModelAdmin):
 
 @admin.register(Turno)
 class TurnoAdmin(admin.ModelAdmin):
-    list_display = ("fecha", "usuario", "hora_entrada", "hora_salida", "minutos_refrigerio", "es_sabado")
+    list_display = ("fecha", "usuario", "hora_entrada", "hora_salida", "es_sabado")
+    exclude = ("minutos_refrigerio",)
     list_filter = ("usuario",)
     date_hierarchy = "fecha"
 
