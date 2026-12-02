@@ -185,3 +185,35 @@ class AsientoVentaRedondeoTests(TestCase):
         debe = sum(d.debe for d in asiento.detalles.all())
         haber = sum(d.haber for d in asiento.detalles.all())
         self.assertEqual(debe, haber)
+
+
+@override_settings(INVENTARIO_DESDE=INICIO.isoformat())
+class RestaurarStockTests(TestCase):
+    def test_restaura_el_stock_del_respaldo(self):
+        import tempfile
+        from pathlib import Path
+
+        a = montura("5101", precio_compra=Decimal("20"))
+        b = montura("5102")
+        toma = TomaInventario.objects.create(es_inicial=True)
+        with tempfile.TemporaryDirectory() as d:
+            archivo = Path(d) / "s.csv"
+            archivo.write_text("5101;2;18.0000\n5102;1;0.0000\n9999;3;0\n", encoding="utf-8")
+            with patch("core.management.commands.restaurar_stock.ARCHIVO", archivo):
+                call_command("restaurar_stock", stdout=StringIO())
+                a.refresh_from_db()
+                self.assertEqual(a.stock, 0)  # sin --confirmar no cambia
+                call_command("restaurar_stock", "--confirmar", stdout=StringIO())
+                vender(a, INICIO + timedelta(days=1), 77)
+                recalcular_kardex_producto(a)
+                a.refresh_from_db()
+                b.refresh_from_db()
+                self.assertEqual((a.stock, b.stock), (1, 1))
+                toma.refresh_from_db()
+                self.assertFalse(toma.es_inicial)
+                with self.assertRaises(Exception):
+                    call_command("restaurar_stock", "--confirmar", stdout=StringIO())
+                b.precio_compra = Decimal("25")
+                b.save()
+                call_command("restaurar_stock", "--costos", stdout=StringIO())
+                self.assertEqual(b.ajustes_inventario.get().costo_unitario, Decimal("25"))
