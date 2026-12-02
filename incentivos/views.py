@@ -101,6 +101,7 @@ def panel(request):
     mes = S.calcular_mes(trab, periodo)
     ctx = {
         "asignadas": S.tareas_asignadas_pendientes(trab.usuario),
+        "inventario": S.inventario_del_trabajador(trab.usuario),
         "devoluciones": S.devoluciones_hoy(trab.usuario),
         "devoluciones_max": P("DEVOLUCIONES_MAX_DIA"),
         "bono": _bono_de(trab, periodo),
@@ -113,10 +114,31 @@ def panel(request):
         "turno": Turno.objects.filter(usuario=trab.usuario, fecha=hoy_).first(),
         "mes": mes,
         "ranking": S.ranking(periodo),
-        "movimientos": MovimientoPuntos.objects.filter(usuario=trab.usuario, fecha__gte=periodo)
-        .select_related("tarea__tipo")[:200],
+        "movimientos": movimientos_para_panel(trab.usuario, periodo),
     }
     return render(request, "incentivos/panel.html", ctx)
+
+
+def movimientos_para_panel(usuario, periodo):
+    """Movimientos del mes; las monturas escaneadas en el inventario salen en una sola fila por toma."""
+    from types import SimpleNamespace
+
+    movs = MovimientoPuntos.objects.filter(usuario=usuario, fecha__gte=periodo).select_related("tarea__tipo")
+    filas, inventario = [], {}
+    for m in movs[:2000]:
+        if m.tarea_id and m.tarea.tipo.codigo == TipoTarea.INV and m.tarea.exhibidor.startswith("Toma #"):
+            fila = inventario.get(m.tarea_id)
+            if fila is None:
+                fila = SimpleNamespace(fecha=m.fecha, puntos=Decimal("0"), tipo_txt="Tarea",
+                                       detalle=f"Inventario con lectora ({m.tarea.exhibidor}): "
+                                               f"{(m.tarea.datos or {}).get('monturas', 0)} monturas")
+                inventario[m.tarea_id] = fila
+                filas.append(fila)
+            fila.puntos += m.puntos
+            continue
+        filas.append(SimpleNamespace(fecha=m.fecha, puntos=m.puntos, tipo_txt=m.get_tipo_display(),
+                                     detalle=m.detalle))
+    return filas[:200]
 
 
 @trabajador_required
@@ -436,10 +458,17 @@ def configuracion(request):
 def turnos(request):
     from .horario import es_feriado
 
-    periodo = parse_periodo(request.GET.get("mes") or request.POST.get("mes"), primer_dia(hoy() + timedelta(days=10)))
+    periodo = parse_periodo(request.GET.get("mes") or request.POST.get("mes"), primer_dia(hoy()))
+    # No se cambian los días que ya pasaron
+    desde = max(periodo, hoy())
     trabs = S.trabajadores()
     especiales = [d for d in dias_del_mes(periodo) if d.weekday() == 6 or es_feriado(d)]
+    if desde <= ultimo_dia(periodo):
+        S.asegurar_turnos(periodo, desde=desde)
     if request.method == "POST":
+        if desde > ultimo_dia(periodo):
+            messages.error(request, "Ese mes ya pasó: los turnos no se cambian.")
+            return redirect(f"{request.path}?mes={periodo:%Y-%m}")
         config = {}
         for t in trabs:
             config[t.usuario_id] = {
@@ -447,16 +476,24 @@ def turnos(request):
                 "descanso": request.POST.get(f"desc_{t.pk}", ""),
                 "domingos": [d for d in especiales if request.POST.get(f"dom_{t.pk}_{d.isoformat()}")],
             }
-        n = S.generar_turnos(periodo, config, reemplazar=bool(request.POST.get("reemplazar")))
-        messages.success(request, f"{n} turnos creados o actualizados para {periodo:%m/%Y}.")
+        n = S.generar_turnos(periodo, config, reemplazar=True, desde=desde)
+        messages.success(request, f"Turnos guardados desde el {desde:%d/%m} ({n} días programados).")
         return redirect(f"{request.path}?mes={periodo:%Y-%m}")
     turnos_mes = {(x.usuario_id, x.fecha): x for x in Turno.objects.filter(fecha__gte=periodo,
                                                                             fecha__lte=ultimo_dia(periodo))}
     dias = list(dias_del_mes(periodo))
+    filas_form = []
+    for t in trabs:
+        prog = S.programacion_actual(periodo, t.usuario_id, desde)
+        filas_form.append({
+            "t": t, "ls": prog["lunes_a_sabado"], "descanso": prog["descanso"],
+            "especiales": [{"fecha": d, "feriado": es_feriado(d), "marcado": d in prog["domingos"],
+                            "pasado": d < desde} for d in especiales],
+        })
     tabla = [{"trabajador": t, "celdas": [turnos_mes.get((t.usuario_id, d)) for d in dias]} for t in trabs]
     return render(request, "incentivos/turnos.html", {
-        "periodo": periodo, "trabajadores": trabs, "especiales": [
-            {"fecha": d, "feriado": es_feriado(d)} for d in especiales],
+        "periodo": periodo, "desde": desde, "editable": desde <= ultimo_dia(periodo),
+        "filas_form": filas_form,
         "dias": [{"fecha": d, "especial": d.weekday() == 6 or es_feriado(d)} for d in dias], "tabla": tabla,
         "dias_semana": [(0, "Lunes"), (1, "Martes"), (2, "Miércoles"), (3, "Jueves"), (4, "Viernes"),
                         (5, "Sábado")],
@@ -560,8 +597,8 @@ def panel_de(request, trabajador_id):
         "turno": Turno.objects.filter(usuario=trab.usuario, fecha=hoy_).first(),
         "mes": S.calcular_mes(trab, periodo), "ranking": S.ranking(periodo), "bono": _bono_de(trab, periodo),
         "asignadas": S.tareas_asignadas_pendientes(trab.usuario),
-        "movimientos": MovimientoPuntos.objects.filter(usuario=trab.usuario, fecha__gte=periodo)
-        .select_related("tarea__tipo")[:200],
+        "inventario": S.inventario_del_trabajador(trab.usuario),
+        "movimientos": movimientos_para_panel(trab.usuario, periodo),
     })
 
 

@@ -149,7 +149,8 @@
       foto.classList.add("d-none");
     }
     let msg = d.mensaje || "";
-    if (d.ok) msg = "✔ Contada. Unidades de este código: " + d.contado_producto;
+    if (d.ok) msg = "✔ Contada. Unidades de este código: " + d.contado_producto +
+      (d.puntos_ic ? " · +" + d.puntos_ic + " Puntos IC" : "");
     document.getElementById("mensaje").textContent = msg;
     if (d.total !== undefined) document.getElementById("total").textContent = d.total;
   }

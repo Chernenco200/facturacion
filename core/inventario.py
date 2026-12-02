@@ -22,6 +22,8 @@ from collections import defaultdict
 from datetime import datetime, time
 from decimal import Decimal, ROUND_HALF_UP
 
+import logging
+
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Count, Min, OuterRef, Subquery
@@ -55,6 +57,8 @@ MOTIVOS_QUE_NO_SON_AJUSTE = {
     DetalleAjusteInventario.Motivo.COMPRA_NO_REGISTRADA,
 }
 
+
+logger = logging.getLogger(__name__)
 
 def es_montura(producto):
     return (producto.tipo or "") in TIPOS_MONTURA
@@ -145,7 +149,32 @@ def registrar_lectura(toma, codigo, usuario=None, zona=""):
         usuario=usuario if getattr(usuario, "is_authenticated", False) else None,
     )
     error = None if producto else f"El código {codigo} no existe en el sistema."
+    if producto:
+        _puntos_ic(lectura)
     return lectura, producto, error
+
+
+# Puntos IC: cada montura escaneada suma puntos a quien la escanea (02/12/2026)
+def _puntos_ic(lectura):
+    from incentivos.services import puntos_lectura_inventario
+
+    try:
+        with transaction.atomic():
+            lectura.puntos_ic = puntos_lectura_inventario(lectura)
+    except Exception:  # los puntos nunca deben impedir el conteo
+        logger.exception("No se pudieron sumar los Puntos IC de la lectura %s", lectura.pk)
+        lectura.puntos_ic = 0
+
+
+def _quitar_puntos_ic(lecturas, motivo):
+    from incentivos.services import quitar_puntos_lectura_inventario
+
+    for lectura in lecturas:
+        try:
+            with transaction.atomic():
+                quitar_puntos_lectura_inventario(lectura, motivo)
+        except Exception:
+            logger.exception("No se pudieron quitar los Puntos IC de la lectura %s", lectura.pk)
 
 
 def deshacer_ultima_lectura(toma, usuario):
@@ -159,6 +188,7 @@ def deshacer_ultima_lectura(toma, usuario):
         raise ValidationError("No tienes lecturas para deshacer.")
     lectura.anulada = True
     lectura.save(update_fields=["anulada"])
+    _quitar_puntos_ic([lectura], "lectura deshecha")
     return lectura
 
 
@@ -166,7 +196,10 @@ def recontar_producto(toma, producto):
     """Anula las lecturas de un producto para volver a escanearlo."""
     if toma.estado != TomaInventario.Estado.EN_CONTEO:
         raise ValidationError("La toma ya no está en conteo.")
-    return toma.lecturas.filter(producto=producto, anulada=False).update(anulada=True)
+    lecturas = list(toma.lecturas.filter(producto=producto, anulada=False))
+    n = toma.lecturas.filter(pk__in=[x.pk for x in lecturas]).update(anulada=True)
+    _quitar_puntos_ic(lecturas, "montura para recontar")
+    return n
 
 
 def contado_de(toma, producto):

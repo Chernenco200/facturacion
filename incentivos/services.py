@@ -395,28 +395,113 @@ def ventana_inventario(fecha):
 
 def _generar_inv(fecha):
     """
-    Conteo de inventario una vez al mes, en un plazo de INV_PLAZO_DIAS días (por defecto,
-    los 2 primeros días hábiles del mes). En ese plazo sale primero en la cola; al vencer,
-    lo que no se contó se retira y queda una alerta para la gerencia.
+    El conteo de inventario se hace escaneando monturas en el módulo Inventario
+    (cada montura suma puntos al que la escanea). Aquí solo se avisa a la gerencia:
+    el día de inicio, si aún no abrió la toma del mes, y al vencer el plazo si no se hizo.
     """
+    from core.models import TomaInventario
+
     t = tipo(TipoTarea.INV)
     if not t.activo:
         return 0
     inicio, fin = ventana_inventario(fecha)
-    del_mes = Tarea.objects.filter(tipo=t, creada__gte=rango_dia(primer_dia(fecha))[0])
-    if fecha > fin:
-        pendientes = list(del_mes.filter(estado=Tarea.PENDIENTE, inicio__isnull=True))
-        if pendientes:
-            nombres = ", ".join(x.exhibidor for x in pendientes)
-            Alerta.objects.create(fecha=fecha, tipo=Alerta.OTRO,
-                                  detalle=f"Conteo de inventario incompleto: faltó {nombres}"[:255])
-            Tarea.objects.filter(pk__in=[x.pk for x in pendientes]).delete()
+    if fecha < inicio:
         return 0
-    if fecha < inicio or del_mes.exists():
+    desde = rango_dia(primer_dia(fecha))[0]
+    tomas_mes = TomaInventario.objects.filter(fecha_inicio__gte=desde).exclude(
+        estado=TomaInventario.Estado.ANULADA)
+    if tomas_mes.exists():
         return 0
-    nuevas = [Tarea(tipo=t, exhibidor=ex, prioridad=1, fecha_limite=fin) for ex in P("INV_EXHIBIDORES")]
-    Tarea.objects.bulk_create(nuevas)
-    return len(nuevas)
+    detalle = (f"Abre la toma de inventario del mes en Inventario (plazo: {inicio:%d/%m} al {fin:%d/%m})"
+               if fecha <= fin else f"No se hizo la toma de inventario de {fecha:%m/%Y}")
+    if not Alerta.objects.filter(detalle=detalle).exists():
+        Alerta.objects.create(fecha=fecha, tipo=Alerta.OTRO, detalle=detalle[:255])
+    return 0
+
+
+# ---------------------------------------------------------------------
+# Inventario con lectora: puntos por montura escaneada
+# ---------------------------------------------------------------------
+
+def _clave_lectura(lectura):
+    return f"inv-lect-{lectura.pk}"
+
+
+def _tarea_inventario(toma, usuario, crear=True):
+    """Una tarea por trabajador y toma, que junta todas sus monturas escaneadas."""
+    t = tipo(TipoTarea.INV)
+    nombre = f"Toma #{toma.pk}"
+    tarea = Tarea.objects.filter(tipo=t, asignada_a=usuario, exhibidor=nombre).first()
+    if tarea or not crear:
+        return tarea
+    momento = ahora()
+    return Tarea.objects.create(
+        tipo=t, asignada_a=usuario, exhibidor=nombre, estado=Tarea.APROBADA, prioridad=1,
+        inicio=momento, fin=momento, aprobada_en=momento, puntos=0,
+        descripcion=f"Inventario con lectora (toma #{toma.pk})", datos={"toma": toma.pk, "monturas": 0},
+    )
+
+
+def _actualizar_tarea_inventario(tarea):
+    movs = tarea.movimientos.all()
+    tarea.puntos = q2(sum((m.puntos for m in movs), Decimal("0")))
+    netas = movs.filter(clave__startswith="inv-lect-").exclude(reversion__isnull=False).count()
+    tarea.datos = {**(tarea.datos or {}), "monturas": netas}
+    tarea.fin = ahora()
+    tarea.save(update_fields=["puntos", "datos", "fin"])
+
+
+def puntos_lectura_inventario(lectura):
+    """
+    Suma los puntos de una montura escaneada al trabajador que la escaneó.
+    No suma: códigos que no existen, usuarios que no participan en Puntos IC, ni
+    lecturas repetidas por encima del stock del producto (para que nadie gane
+    escaneando la misma montura varias veces). Devuelve los puntos sumados.
+    """
+    if not lectura.producto_id or not lectura.usuario_id or lectura.anulada:
+        return Decimal("0")
+    if not Trabajador.objects.filter(usuario_id=lectura.usuario_id, participa=True).exists():
+        return Decimal("0")
+    t = tipo(TipoTarea.INV)
+    if not t.activo or not t.puntos:
+        return Decimal("0")
+    producto = lectura.producto
+    previas = lectura.toma.lecturas.filter(producto=producto, anulada=False, pk__lte=lectura.pk).count()
+    if previas > max(producto.stock or 0, 1):
+        return Decimal("0")
+    tarea = _tarea_inventario(lectura.toma, lectura.usuario)
+    registrar_movimiento(
+        lectura.usuario, fecha_local(lectura.fecha_hora), t.puntos, MovimientoPuntos.TAREA, tarea=tarea,
+        detalle=f"Inventario: montura {producto.cod}", clave=_clave_lectura(lectura),
+    )
+    _actualizar_tarea_inventario(tarea)
+    return t.puntos
+
+
+def quitar_puntos_lectura_inventario(lectura, motivo="lectura anulada"):
+    mov = MovimientoPuntos.objects.filter(clave=_clave_lectura(lectura)).first()
+    if not mov:
+        return False
+    revertir_movimiento(mov, f"{motivo} ({lectura.codigo_leido})")
+    if mov.tarea_id:
+        _actualizar_tarea_inventario(mov.tarea)
+    return True
+
+
+def inventario_del_trabajador(usuario):
+    """Toma en conteo y lo que lleva escaneado el trabajador (para su panel)."""
+    from core.models import TomaInventario
+
+    toma = TomaInventario.objects.filter(estado=TomaInventario.Estado.EN_CONTEO).first()
+    if not toma:
+        return None
+    tarea = _tarea_inventario(toma, usuario, crear=False)
+    return {
+        "toma": toma,
+        "monturas": (tarea.datos or {}).get("monturas", 0) if tarea else 0,
+        "puntos": tarea.puntos if tarea else Decimal("0"),
+        "por_montura": tipo(TipoTarea.INV).puntos,
+    }
 
 
 def _generar_med(fecha):
@@ -966,6 +1051,9 @@ def marcar(usuario, accion, dispositivo="", ip=None):
     momento = ahora()
     fecha = momento.date()
     turno = Turno.objects.filter(usuario=usuario, fecha=fecha).first()
+    if turno is None and accion == "entrada":
+        asegurar_turnos(primer_dia(fecha), desde=fecha)
+        turno = Turno.objects.filter(usuario=usuario, fecha=fecha).first()
     with transaction.atomic():
         asis, _ = Asistencia.objects.select_for_update().get_or_create(usuario=usuario, fecha=fecha)
         if getattr(asis, accion):
@@ -1600,16 +1688,19 @@ def cerrar_mes(periodo, por, forzar=False):
 # Turnos
 # =====================================================================
 
-def generar_turnos(periodo, config, reemplazar=False):
+def generar_turnos(periodo, config, reemplazar=False, desde=None, origen="MANUAL"):
     """
-    Horario desde el 26/11/2026: lunes a sábado 9:00–19:45 (todo el equipo) y
-    domingos y feriados 10:30–18:00 (quienes se marquen).
+    Un solo turno, sin refrigerio marcado (desde el 01/12/2026):
+    lunes a sábado 9:00–19:45 y domingos y feriados 10:30–18:00 (quienes se programen).
     config: {usuario_id: {"lunes_a_sabado": bool,
                           "domingos": [date, ...],      # domingos y feriados que trabaja
                           "descanso": 0..5 | None}}     # día libre en la semana del domingo trabajado
+    desde: no toca los días anteriores (por defecto, todo el mes).
     """
     from .horario import es_domingo_o_feriado, horario_del_dia
+    from .models import TurnosMes
 
+    desde = desde or primer_dia(periodo)
     creados = 0
     for uid, cfg in config.items():
         especiales = set(cfg.get("domingos", []))
@@ -1619,14 +1710,16 @@ def generar_turnos(periodo, config, reemplazar=False):
                 if d.weekday() == 6:
                     libres.add(d - timedelta(days=6) + timedelta(days=int(cfg["descanso"])))
         for d in dias_del_mes(periodo):
+            if d < desde:
+                continue
             datos = None
             if es_domingo_o_feriado(d):
                 if d in especiales:
                     ini, fin = horario_del_dia(d)
-                    datos = (ini, fin, P("REFRIGERIO_DF", d), False)
+                    datos = (ini, fin, False)
             elif cfg.get("lunes_a_sabado", True) and d not in libres:
                 ini, fin = horario_del_dia(d)
-                datos = (ini, fin, P("REFRIGERIO_LS", d), d.weekday() == 5)
+                datos = (ini, fin, d.weekday() == 5)
             existe = Turno.objects.filter(usuario_id=uid, fecha=d)
             if datos is None:
                 if reemplazar:
@@ -1636,11 +1729,55 @@ def generar_turnos(periodo, config, reemplazar=False):
                 continue
             Turno.objects.update_or_create(
                 usuario_id=uid, fecha=d,
-                defaults=dict(hora_entrada=datos[0], hora_salida=datos[1], minutos_refrigerio=datos[2],
-                              es_sabado=datos[3]),
+                defaults=dict(hora_entrada=datos[0], hora_salida=datos[1], minutos_refrigerio=0,
+                              es_sabado=datos[2]),
             )
             creados += 1
+        TurnosMes.objects.update_or_create(usuario_id=uid, periodo=primer_dia(periodo),
+                                           defaults={"origen": origen})
     return creados
+
+
+def asegurar_turnos(periodo, desde=None):
+    """
+    Horario por defecto: si un trabajador aún no tiene turnos en el mes, se le crean
+    lunes a sábado 9:00–19:45 (sin domingos ni feriados). No toca los meses que la
+    gerencia ya programó. Devuelve cuántos turnos creó.
+    """
+    from .models import TurnosMes
+
+    periodo = primer_dia(periodo)
+    desde = max(desde or periodo, periodo)
+    if desde > ultimo_dia(periodo):
+        return 0
+    hechos = set(TurnosMes.objects.filter(periodo=periodo).values_list("usuario_id", flat=True))
+    creados = 0
+    for trab in trabajadores():
+        uid = trab.usuario_id
+        if uid in hechos:
+            continue
+        if Turno.objects.filter(usuario_id=uid, fecha__gte=periodo, fecha__lte=ultimo_dia(periodo)).exists():
+            # ya tenía turnos generados antes de esta versión: se respetan
+            TurnosMes.objects.get_or_create(usuario_id=uid, periodo=periodo,
+                                            defaults={"origen": TurnosMes.MANUAL})
+            continue
+        creados += generar_turnos(periodo, {uid: {"lunes_a_sabado": True, "domingos": [], "descanso": None}},
+                                  desde=desde, origen=TurnosMes.AUTO)
+    return creados
+
+
+def programacion_actual(periodo, usuario_id, desde):
+    """Lo que hoy está programado para un trabajador (para rellenar el formulario de turnos)."""
+    from .horario import es_domingo_o_feriado
+
+    fechas = set(Turno.objects.filter(usuario_id=usuario_id, fecha__gte=primer_dia(periodo),
+                                      fecha__lte=ultimo_dia(periodo)).values_list("fecha", flat=True))
+    domingos = {d for d in fechas if es_domingo_o_feriado(d)}
+    normales = [d for d in dias_del_mes(periodo) if d >= desde and not es_domingo_o_feriado(d)]
+    lunes_a_sabado = any(d in fechas for d in normales) or not fechas
+    sin_turno = {d.weekday() for d in normales if d not in fechas}
+    descanso = sin_turno.pop() if lunes_a_sabado and domingos and len(sin_turno) == 1 else None
+    return {"lunes_a_sabado": lunes_a_sabado, "domingos": domingos, "descanso": descanso}
 
 
 # =====================================================================

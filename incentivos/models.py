@@ -68,8 +68,9 @@ class TipoTarea(models.Model):
     ASIGNADA = "ASIGNADA"
     MED = "MED"  # fotos de los medidores de luz, una vez al mes
 
-    EN_COLA = (FOTO, COD, WA_LISTA, WA_RESP, INV, TEL, MED)
-    MENSUALES = (INV, MED)  # salen primero en la cola mientras dura su plazo
+    # INV ya no va en la cola: el inventario se hace escaneando en el módulo Inventario (02/12/2026)
+    EN_COLA = (FOTO, COD, WA_LISTA, WA_RESP, TEL, MED)
+    MENSUALES = (MED,)  # salen primero en la cola mientras dura su plazo
     RESULTADOS = (REEL, CITA, RESENA, EXAMEN)
     # CITA = "Venta cerrada por WhatsApp" (la calcula el sistema cada noche)
 
@@ -235,7 +236,7 @@ class Turno(models.Model):
     fecha = models.DateField()
     hora_entrada = models.TimeField()
     hora_salida = models.TimeField()
-    minutos_refrigerio = models.PositiveSmallIntegerField(default=60)
+    minutos_refrigerio = models.PositiveSmallIntegerField(default=0, help_text="Ya no se usa (sin refrigerio marcado)")
     es_sabado = models.BooleanField(default=False)
 
     class Meta:
@@ -246,6 +247,26 @@ class Turno(models.Model):
 
     def __str__(self):
         return f"{self.usuario} {self.fecha} {self.hora_entrada:%H:%M}-{self.hora_salida:%H:%M}"
+
+
+class TurnosMes(models.Model):
+    """Indica que los turnos de un trabajador en un mes ya se crearon (solos o por la gerencia).
+    Así el horario por defecto no vuelve a crearse encima de lo que programó la gerencia."""
+    AUTO = "AUTO"
+    MANUAL = "MANUAL"
+
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    periodo = models.DateField(help_text="Primer día del mes")
+    origen = models.CharField(max_length=10, choices=[(AUTO, "Horario por defecto"), (MANUAL, "Programado")])
+    creado = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "Turnos del mes"
+        verbose_name_plural = "Turnos del mes"
+        unique_together = [("usuario", "periodo")]
+
+    def __str__(self):
+        return f"{self.usuario} {self.periodo:%m/%Y} ({self.origen})"
 
 
 class Asistencia(models.Model):

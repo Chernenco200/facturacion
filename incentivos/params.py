@@ -48,11 +48,7 @@ DEFAULTS = {
     "FOTO_PRECIO_MARCA": ("190", "dec", "Precio desde el cual una montura es 'de marca' (sale primero)"),
     "WA_RESP_MINUTOS": ("30", "int", "Minutos para responder a un cliente y ganar puntos"),
     "WA_ENVIOS_MIN_DIA": ("20", "int", "Renovaciones + reactivaciones mínimas al día para dar por enviada la lista"),
-    "INV_EXHIBIDORES": (
-        "Vitrina 1,Vitrina 2,Vitrina 3,Vitrina 4,Exhibidor pared 1,Exhibidor pared 2,Solares,Depósito",
-        "list", "Exhibidores que se cuentan (separados por coma)",
-    ),
-    "INV_DIA_INICIO": ("1", "int", "Día del mes en que empieza el conteo de inventario (si cae domingo o feriado, pasa al siguiente día)"),
+    "INV_DIA_INICIO": ("1", "int", "Día del mes en que se abre la toma de inventario (si cae domingo o feriado, pasa al siguiente día). Si no se abrió, la gerencia recibe una alerta"),
     "INV_PLAZO_DIAS": ("2", "int", "Días que dura el conteo de inventario del mes"),
     "MED_MEDIDORES": ("Medidor 1, Medidor 2, Medidor 3", "list",
                       "Medidores de luz que se fotografían cada mes (nombres separados por comas)"),
@@ -67,8 +63,6 @@ DEFAULTS = {
     "HORARIO_LS_FIN": ("19:45", "time", "Lunes a sábado: cierre y salida del equipo"),
     "HORARIO_DF_INICIO": ("10:30", "time", "Domingos y feriados: apertura y entrada"),
     "HORARIO_DF_FIN": ("18:00", "time", "Domingos y feriados: cierre y salida"),
-    "REFRIGERIO_LS": ("60", "int", "Minutos de refrigerio de lunes a sábado"),
-    "REFRIGERIO_DF": ("0", "int", "Minutos de refrigerio domingos y feriados"),
     "FERIADOS": (
         "2026-12-08,2026-12-09,2026-12-25,2027-01-01,2027-03-25,2027-03-26,2027-05-01,2027-06-07,"
         "2027-06-29,2027-07-23,2027-07-28,2027-07-29,2027-08-06,2027-08-30,2027-10-08,2027-11-01,"

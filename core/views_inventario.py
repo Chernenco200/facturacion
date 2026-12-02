@@ -160,6 +160,7 @@ def api_toma_lectura(request, toma_id):
         "total": toma.lecturas.filter(anulada=False).count(),
         "codigo": (datos.get("codigo") or "").strip(),
         "hora": timezone.localtime().strftime("%H:%M:%S"),
+        "puntos_ic": float(getattr(lectura, "puntos_ic", 0) or 0),
     }
     return JsonResponse(respuesta)
 

@@ -8,7 +8,7 @@ from django.test import TestCase
 from core.models import Producto
 from incentivos import services as S
 from incentivos.models import Asistencia, MovimientoPuntos, Tarea, TipoTarea, Trabajador, Turno
-from incentivos.tiempo import LIMA
+from incentivos.tiempo import LIMA, primer_dia
 
 
 def a_las(fecha, h, m=0):
@@ -80,9 +80,9 @@ class PuntosICTests(TestCase):
         self.assertEqual(MovimientoPuntos.suma(usuario=self.u), Decimal("0"))
 
     def test_una_sola_tarea_en_curso(self):
-        tipo = TipoTarea.objects.get(codigo="INV")
-        Tarea.objects.create(tipo=tipo, exhibidor="A")
-        Tarea.objects.create(tipo=tipo, exhibidor="B")
+        tipo = TipoTarea.objects.get(codigo="TEL")
+        Tarea.objects.create(tipo=tipo, datos={"clientes": []})
+        Tarea.objects.create(tipo=tipo, datos={"clientes": []})
         with mock.patch.object(S, "generar_tareas", return_value={}):
             t1, nueva1 = S.siguiente_tarea(self.u)
             t2, nueva2 = S.siguiente_tarea(self.u)
@@ -185,9 +185,9 @@ class Version2Tests(TestCase):
         self.assertIn("/accounts/login", r["Location"])
 
     def test_limite_de_devoluciones(self):
-        tipo_inv = TipoTarea.objects.get(codigo="INV")
+        tipo_tel = TipoTarea.objects.get(codigo="TEL")
         for i in range(4):
-            Tarea.objects.create(tipo=tipo_inv, exhibidor=f"E{i}")
+            Tarea.objects.create(tipo=tipo_tel, datos={"clientes": []})
         with mock.patch.object(S, "generar_tareas", return_value={}):
             for i in range(3):
                 t, _ = S.siguiente_tarea(self.u)
@@ -279,18 +279,23 @@ class Cambios29NovTests(TestCase):
         self.assertEqual(MovimientoPuntos.suma(usuario=self.u, fecha=dia), Decimal("1"))  # a tiempo con 20 min
 
     def test_inventario_una_vez_al_mes_en_dos_dias(self):
+        from core.models import TomaInventario
+        from incentivos.models import Alerta
+
         self.assertEqual(S.ventana_inventario(date(2026, 12, 15)), (date(2026, 12, 1), date(2026, 12, 2)))
         self.assertEqual(S.ventana_inventario(date(2027, 1, 20)), (date(2027, 1, 2), date(2027, 1, 3)))  # 1/1 feriado
         with a_las(date(2026, 11, 30), 10):
-            self.assertEqual(S._generar_inv(date(2026, 11, 30)), 0)  # fuera del plazo
+            S._generar_inv(date(2026, 11, 30))  # noviembre pasó sin toma
+        self.assertTrue(Alerta.objects.filter(detalle="No se hizo la toma de inventario de 11/2026").exists())
         with a_las(date(2026, 12, 1), 10):
-            n = S._generar_inv(date(2026, 12, 1))
-            self.assertGreater(n, 0)
-            self.assertEqual(S._generar_inv(date(2026, 12, 1)), 0)  # una sola vez
-        with a_las(date(2026, 12, 3), 10):
+            S._generar_inv(date(2026, 12, 1))
+            S._generar_inv(date(2026, 12, 1))
+        self.assertEqual(Alerta.objects.filter(detalle__startswith="Abre la toma").count(), 1)
+        self.assertFalse(Tarea.objects.filter(tipo__codigo="INV").exists())  # ya no hay tareas por exhibidor
+        with a_las(date(2026, 12, 2), 10):
+            TomaInventario.objects.create(fecha_inicio=datetime(2026, 12, 2, 10, tzinfo=LIMA))
             S._generar_inv(date(2026, 12, 3))
-        self.assertFalse(Tarea.objects.filter(tipo__codigo="INV", estado="PENDIENTE").exists())
-
+        self.assertFalse(Alerta.objects.filter(detalle__endswith="12/2026").exists())
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
@@ -406,3 +411,157 @@ class Cambios01DicTests(TestCase):
             S.completar_med(tarea, {"med_0": foto(b"vieja"), "med_1": foto(b"b"), "med_2": foto(b"c")})
         self.assertTrue(Alerta.objects.filter(tipo=Alerta.FOTO_REPETIDA, tarea=tarea).exists())
         self.assertNotEqual(anterior.pk, tarea.pk)
+
+
+@override_settings(STORAGES=MEMORIA, SECURE_SSL_REDIRECT=False)
+class TurnosPorDefectoTests(TestCase):
+    def setUp(self):
+        self.u = User.objects.create_user("ana", password="x")
+        self.t = Trabajador.objects.create(usuario=self.u, nombre_vendedor="Ana")
+        self.dic = date(2026, 12, 1)
+
+    def turnos(self):
+        return {x.fecha: x for x in Turno.objects.filter(usuario=self.u)}
+
+    def test_horario_por_defecto_lunes_a_sabado(self):
+        n = S.asegurar_turnos(self.dic, desde=date(2026, 12, 3))
+        t = self.turnos()
+        self.assertNotIn(date(2026, 12, 2), t)  # antes de "desde"
+        self.assertNotIn(date(2026, 12, 6), t)  # domingo
+        self.assertNotIn(date(2026, 12, 8), t)  # feriado
+        self.assertEqual((t[date(2026, 12, 3)].hora_entrada, t[date(2026, 12, 3)].hora_salida), (time(9), time(19, 45)))
+        self.assertEqual(t[date(2026, 12, 3)].minutos_refrigerio, 0)
+        self.assertTrue(t[date(2026, 12, 5)].es_sabado)
+        self.assertEqual(n, len(t))
+        self.assertEqual(S.asegurar_turnos(self.dic, desde=date(2026, 12, 3)), 0)  # una sola vez
+
+    def test_no_pisa_lo_programado(self):
+        S.generar_turnos(self.dic, {self.u.id: {"lunes_a_sabado": True, "descanso": 2,
+                                                "domingos": [date(2026, 12, 13)]}}, reemplazar=True)
+        Turno.objects.filter(usuario=self.u, fecha=date(2026, 12, 21)).delete()  # ajuste manual
+        S.asegurar_turnos(self.dic)
+        t = self.turnos()
+        self.assertNotIn(date(2026, 12, 21), t)
+        self.assertNotIn(date(2026, 12, 9), t)  # descanso miércoles de la semana del domingo 13
+        self.assertEqual((t[date(2026, 12, 13)].hora_entrada, t[date(2026, 12, 13)].hora_salida),
+                         (time(10, 30), time(18)))
+
+    def test_respeta_turnos_creados_antes(self):
+        Turno.objects.create(usuario=self.u, fecha=date(2026, 12, 2), hora_entrada=time(9), hora_salida=time(18))
+        self.assertEqual(S.asegurar_turnos(self.dic), 0)
+
+    def test_marcar_entrada_crea_el_turno_del_dia(self):
+        dia = date(2026, 12, 3)
+        with a_las(dia, 9, 5):
+            ok, msg = S.marcar(self.u, "entrada")
+        self.assertTrue(ok)
+        self.assertNotIn("No tienes turno", msg)
+        self.assertTrue(Turno.objects.filter(usuario=self.u, fecha=dia).exists())
+
+    def test_pantalla_de_turnos(self):
+        from django.contrib.auth.models import Group
+
+        jefe = User.objects.create_user("jefe", password="x", is_superuser=True)
+        self.client.force_login(jefe)
+        with a_las(date(2026, 12, 1), 11), \
+                mock.patch("incentivos.middleware.dentro_de_horario", return_value=True):
+            r = self.client.get("/incentivos/turnos/?mes=2026-12")
+            self.assertEqual(r.status_code, 200)
+            html = r.content.decode()
+            self.assertIn("Diciembre 2026", html)
+            self.assertIn("Dom 06/12", html)
+            self.assertNotIn("Sun", html)
+            self.assertIn("9–19:45", html)
+            r = self.client.post("/incentivos/turnos/", {
+                "mes": "2026-12", f"ls_{self.t.pk}": "on", f"desc_{self.t.pk}": "0",
+                f"dom_{self.t.pk}_2026-12-13": "on",
+            })
+            self.assertEqual(r.status_code, 302)
+        t = self.turnos()
+        self.assertIn(date(2026, 12, 13), t)
+        self.assertNotIn(date(2026, 12, 7), t)  # descanso el lunes de esa semana
+        self.assertIn(date(2026, 12, 14), t)
+        self.assertEqual(S.programacion_actual(self.dic, self.u.id, date(2026, 12, 1))["descanso"], 0)
+
+
+class InventarioConLectoraTests(TestCase):
+    """Cada montura escaneada en el módulo Inventario suma puntos a quien la escanea."""
+
+    def setUp(self):
+        from core.models import Producto, TomaInventario
+
+        self.u = User.objects.create_user("karen", password="x")
+        self.trab = Trabajador.objects.create(usuario=self.u, nombre_vendedor="Karen")
+        self.otro = User.objects.create_user("visita", password="x")
+        self.toma = TomaInventario.objects.create()
+        self.m1 = Producto.objects.create(cod="5001", tipo="Monturas Solares", stock=1)
+        self.m2 = Producto.objects.create(cod="5002", tipo="Monturas Solares", stock=2)
+
+    def escanear(self, codigo, usuario=None):
+        from core import inventario as inv
+
+        return inv.registrar_lectura(self.toma, codigo, usuario or self.u)
+
+    def puntos(self, usuario=None):
+        return MovimientoPuntos.suma(usuario=usuario or self.u)
+
+    def test_cada_montura_suma_puntos(self):
+        lectura, _, _ = self.escanear("5001")
+        self.assertEqual(lectura.puntos_ic, Decimal("0.5"))
+        self.escanear("5002")
+        self.escanear("5002")
+        self.assertEqual(self.puntos(), Decimal("1.5"))
+        tarea = Tarea.objects.get(tipo__codigo="INV", asignada_a=self.u)
+        self.assertEqual(tarea.datos["monturas"], 3)
+        self.assertEqual(tarea.puntos, Decimal("1.5"))
+        self.assertEqual(tarea.estado, Tarea.APROBADA)
+
+    def test_escanear_de_mas_no_suma(self):
+        self.escanear("5001")
+        lectura, _, _ = self.escanear("5001")  # stock 1: la segunda no suma
+        self.assertEqual(lectura.puntos_ic, 0)
+        self.assertEqual(self.puntos(), Decimal("0.5"))
+
+    def test_quien_no_participa_o_codigo_inexistente_no_suma(self):
+        self.escanear("5001", self.otro)
+        self.escanear("9999")
+        self.assertEqual(self.puntos(self.otro), 0)
+        self.assertEqual(self.puntos(), 0)
+
+    def test_deshacer_y_recontar_quitan_los_puntos(self):
+        from core import inventario as inv
+
+        self.escanear("5001")
+        self.escanear("5002")
+        inv.deshacer_ultima_lectura(self.toma, self.u)
+        self.assertEqual(self.puntos(), Decimal("0.5"))
+        inv.recontar_producto(self.toma, self.m1)
+        self.assertEqual(self.puntos(), 0)
+        tarea = Tarea.objects.get(tipo__codigo="INV", asignada_a=self.u)
+        self.assertEqual((tarea.datos["monturas"], tarea.puntos), (0, Decimal("0")))
+        self.escanear("5001")  # se vuelve a escanear: suma de nuevo
+        self.assertEqual(self.puntos(), Decimal("0.5"))
+
+    def test_panel_muestra_una_fila_por_toma(self):
+        from incentivos.views import movimientos_para_panel
+
+        for c in ("5001", "5002", "5002"):
+            self.escanear(c)
+        filas = movimientos_para_panel(self.u, primer_dia(S.hoy()))
+        self.assertEqual(len(filas), 1)
+        self.assertEqual(filas[0].puntos, Decimal("1.5"))
+        self.assertIn("3 monturas", filas[0].detalle)
+        info = S.inventario_del_trabajador(self.u)
+        self.assertEqual((info["monturas"], info["puntos"]), (3, Decimal("1.5")))
+
+    def test_la_api_de_escaneo_informa_los_puntos(self):
+        import json
+
+        self.u.profile.rol = "VENDEDOR"
+        self.u.profile.save()
+        self.client.force_login(self.u)
+        with mock.patch("incentivos.middleware.dentro_de_horario", return_value=True):
+            r = self.client.post(f"/inventario/{self.toma.pk}/lectura/", json.dumps({"codigo": "5001"}),
+                                 content_type="application/json", secure=True)
+        self.assertEqual(r.status_code, 200, r.content[:200])
+        self.assertEqual(r.json()["puntos_ic"], 0.5)
