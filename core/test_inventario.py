@@ -39,6 +39,8 @@ def _usuario(nombre, rol):
     return u
 
 
+# Estas pruebas usan compras y ventas de días pasados: sin fecha de inicio del inventario
+@override_settings(INVENTARIO_DESDE=None)
 class BaseInventario(TestCase):
 
     def setUp(self):

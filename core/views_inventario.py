@@ -8,6 +8,7 @@ Permisos:
 """
 
 import json
+from decimal import Decimal
 from io import BytesIO
 
 from django.contrib import messages
@@ -396,4 +397,138 @@ def faltantes_recurrentes(request):
     return render(request, "core/inventario/faltantes_recurrentes.html", {
         "filas": inv.faltantes_recurrentes(minimo),
         "minimo": minimo,
+    })
+
+
+# ============================================================
+# COSTOS DE LAS MONTURAS (plantilla Excel)
+# ============================================================
+
+COLUMNAS_COSTOS = ["Código", "Tipo", "Marca", "Descripción", "Color", "Stock", "Precio venta",
+                   "Costo actual", "Costo propuesto", "Base de la propuesta", "Costo nuevo"]
+
+# Propuesta de costo cuando la montura no tiene uno (de tus compras registradas:
+# las monturas sin marca de S/ 120 costaron S/ 18–22, ~17 %; la Ray-Ban de S/ 820, ~42 %).
+RATIO_COSTO_SIN_MARCA = Decimal("0.17")
+RATIO_COSTO_MARCA = Decimal("0.40")
+SIN_MARCA = {"", "OTROS", "-", "GENERICO", "GENÉRICO"}
+
+
+def propuesta_costo(producto):
+    """(costo propuesto, explicación)."""
+    actual = producto.precio_compra or Decimal("0")
+    if actual > Decimal("1"):
+        return actual.quantize(Decimal("0.01")), "Costo de compra registrado"
+    precio = producto.precio_venta or Decimal("0")
+    if precio <= 0:
+        return None, "Sin precio de venta: llenar a mano"
+    marca = (producto.get_marca_display() if producto.marca else "").strip()
+    de_marca = producto.tipo == "Monturas de Marca" or marca.upper() not in SIN_MARCA
+    ratio = RATIO_COSTO_MARCA if de_marca else RATIO_COSTO_SIN_MARCA
+    costo = (precio * ratio).quantize(Decimal("1"))
+    texto = f"{int(ratio * 100)} % del precio de venta ({'de marca' if de_marca else 'sin marca'})"
+    return costo, texto
+
+
+@role_required("ADMIN")
+def costos_monturas(request):
+    """Descarga la plantilla o carga el costo de compra de cada montura desde Excel."""
+    from decimal import Decimal, InvalidOperation
+
+    from openpyxl import Workbook, load_workbook
+    from openpyxl.styles import Font, PatternFill
+
+    from .models import TIPOS_MONTURA
+
+    monturas = Producto.objects.filter(tipo__in=TIPOS_MONTURA, activo=True).order_by("tipo", "marca", "cod")
+
+    if request.GET.get("plantilla"):
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Costos"
+        ws.append(COLUMNAS_COSTOS)
+        for c in ws[1]:
+            c.font = Font(bold=True)
+        for p in monturas:
+            costo, base = propuesta_costo(p)
+            ws.append([p.cod, p.tipo or "", p.get_marca_display() if p.marca else "", p.descripcion or "",
+                       p.color or "", p.stock or 0, float(p.precio_venta or 0),
+                       float(p.precio_compra or 0), float(costo) if costo is not None else None, base,
+                       float(costo) if costo is not None else None])
+        amarillo = PatternFill("solid", fgColor="FFF2CC")
+        for fila in ws.iter_rows(min_row=2, min_col=8, max_col=11):
+            for c in (fila[0], fila[1], fila[3]):
+                c.number_format = "0.00"
+            fila[3].fill = amarillo
+        for col, ancho in zip("ABCDEFGHIJK", (14, 20, 16, 34, 14, 8, 12, 12, 14, 36, 12)):
+            ws.column_dimensions[col].width = ancho
+        ws.auto_filter.ref = ws.dimensions
+        ws.freeze_panes = "A2"
+        ayuda = wb.create_sheet("Instrucciones")
+        for linea in (
+            "La columna 'Costo nuevo' (amarilla) ya trae el costo propuesto: revísalo y corrige el que no esté bien.",
+            "Propuesta: si la montura tiene costo de compra registrado, se usa ese. Si no, 17 % del precio de venta"
+            " para monturas sin marca y 40 % para monturas de marca (redondeado a S/ 1).",
+            "Usa el mismo criterio que en las compras: sin IGV si compras con factura y usas el crédito fiscal.",
+            "Si borras el valor de una celda, el costo de esa montura no cambia.",
+            "No cambies la columna 'Código'. Luego sube el archivo en Inventario › Costos de monturas.",
+        ):
+            ayuda.append([linea])
+        ayuda.column_dimensions["A"].width = 110
+        salida = BytesIO()
+        wb.save(salida)
+        r = HttpResponse(salida.getvalue(),
+                         content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        r["Content-Disposition"] = f'attachment; filename="costos_monturas_{timezone.localdate():%Y%m%d}.xlsx"'
+        return r
+
+    resultado = None
+    if request.method == "POST" and request.FILES.get("archivo"):
+        try:
+            wb = load_workbook(request.FILES["archivo"], read_only=True, data_only=True)
+            ws = wb["Costos"] if "Costos" in wb.sheetnames else wb.active
+            filas = list(ws.iter_rows(values_only=True))
+        except Exception:
+            messages.error(request, "No se pudo leer el archivo. Sube la plantilla en formato .xlsx.")
+            return redirect("costos_monturas")
+        cab = [str(c or "").strip() for c in (filas[0] if filas else [])]
+        if "Código" not in cab or "Costo nuevo" not in cab:
+            messages.error(request, "El archivo no tiene las columnas 'Código' y 'Costo nuevo'. Usa la plantilla.")
+            return redirect("costos_monturas")
+        i_cod, i_costo = cab.index("Código"), cab.index("Costo nuevo")
+        por_cod = {p.cod.strip().upper(): p for p in monturas}
+        cambiados, sin_cambio, errores = 0, 0, []
+        for n, fila in enumerate(filas[1:], start=2):
+            cod = str(fila[i_cod] or "").strip()
+            valor = fila[i_costo] if i_costo < len(fila) else None
+            if not cod or valor in (None, ""):
+                continue
+            try:
+                costo = Decimal(str(valor).replace(",", ".").replace("S/", "").strip()).quantize(Decimal("0.01"))
+            except InvalidOperation:
+                errores.append(f"Fila {n} ({cod}): '{valor}' no es un número")
+                continue
+            if costo < 0:
+                errores.append(f"Fila {n} ({cod}): costo negativo")
+                continue
+            p = por_cod.get(cod.upper())
+            if not p:
+                errores.append(f"Fila {n}: el código {cod} no es una montura activa")
+                continue
+            if p.precio_compra == costo:
+                sin_cambio += 1
+                continue
+            p.precio_compra = costo
+            p.save(update_fields=["precio_compra"])
+            cambiados += 1
+        resultado = {"cambiados": cambiados, "sin_cambio": sin_cambio, "errores": errores[:100],
+                     "mas_errores": max(0, len(errores) - 100)}
+        if cambiados:
+            messages.success(request, f"Costos actualizados: {cambiados} monturas.")
+
+    total = monturas.count()
+    con_costo = monturas.filter(precio_compra__gt=0).count()
+    return render(request, "core/inventario/costos.html", {
+        "total": total, "con_costo": con_costo, "sin_costo": total - con_costo, "resultado": resultado,
+        "toma_abierta": inv.toma_activa(),
     })

@@ -266,6 +266,13 @@
                                     </a>
                                 </li>
                             {% endif %}
+                            {% if request.user|has_role:"ADMIN" %}
+                                <li>
+                                    <a class="dropdown-item" href="{% url 'costos_monturas' %}">
+                                        Costos de monturas
+                                    </a>
+                                </li>
+                            {% endif %}
                         </ul>
 
                     </li>

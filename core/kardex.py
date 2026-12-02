@@ -56,6 +56,25 @@ def _compra_dt(compra):
     return timezone.now()
 
 
+def inicio_inventario():
+    """
+    Fecha desde la que cuenta el inventario (settings.INVENTARIO_DESDE).
+    Las compras, ventas, devoluciones y ajustes anteriores no entran al Kardex:
+    el stock de partida es la toma de inventario inicial.
+    """
+    valor = getattr(settings, "INVENTARIO_DESDE", None)
+    if not valor:
+        return None
+    if isinstance(valor, str):
+        valor = datetime.strptime(valor, "%Y-%m-%d").date()
+    return valor
+
+
+def inicio_inventario_dt():
+    fecha = inicio_inventario()
+    return _con_zona(datetime.combine(fecha, time(0, 0))) if fecha else None
+
+
 def _ticket_dt(ticket):
     """
     TicketVenta:
@@ -342,6 +361,11 @@ def recalcular_kardex_producto(
         key=lambda evento: evento["fecha"]
     )
 
+    # Solo cuenta lo ocurrido desde el inicio del inventario
+    inicio = inicio_inventario_dt()
+    if inicio:
+        eventos = [e for e in eventos if e["fecha"] >= inicio]
+
     # ========================================================
     # 6. COSTO ORIGINAL DE CADA SALIDA
     #
@@ -352,6 +376,14 @@ def recalcular_kardex_producto(
     costos_salida = {}
 
     cantidades_devueltas = {}
+
+    # Devolución de una venta anterior al inicio del inventario: su salida no está
+    # en este Kardex, así que reingresa al costo de compra del producto.
+    if inicio:
+        salidas = {e["detalle_ticket_id"] for e in eventos if e["tipo"] == "OUT_VENTA"}
+        for e in eventos:
+            if e["tipo"] == "IN_DEVOLUCION" and e["detalle_ticket_id"] not in salidas:
+                costos_salida[e["detalle_ticket_id"]] = Decimal(str(producto.precio_compra or 0))
 
     # ========================================================
     # 7. PROCESAR EVENTOS
@@ -729,4 +761,4 @@ def recalcular_kardex_todo():
 
         recalcular_kardex_producto(
             producto
-        )
+        )

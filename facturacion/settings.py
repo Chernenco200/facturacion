@@ -115,6 +115,11 @@ else:
 TIME_ZONE = "America/Lima"
 USE_TZ = True
 
+# ========= INVENTARIO =========
+# El inventario (Kardex, stock y costo de ventas) empieza en esta fecha, con la toma
+# de inventario inicial. Lo anterior no cuenta (reinicio del 02/12/2026).
+INVENTARIO_DESDE = os.environ.get("INVENTARIO_DESDE", "2026-12-01")
+
 # ========= STATIC (Whitenoise) =========
 STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"

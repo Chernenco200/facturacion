@@ -1,0 +1,45 @@
+{% extends 'core/base.html' %}
+{% block title %}Costos de monturas | Óptica IC{% endblock %}
+{% block content %}
+{% include 'core/inventario/_mensajes.html' %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+  <h3 class="mb-0">Costos de monturas</h3>
+  <a class="btn btn-sm btn-outline-secondary" href="{% url 'tomas_lista' %}">Volver</a>
+</div>
+<p class="text-muted">
+  El costo de compra de cada montura valoriza el inventario de la toma y el costo de ventas.
+  Hoy tienen costo <b>{{ con_costo }}</b> de {{ total }} monturas activas
+  {% if sin_costo %}(<span class="text-danger">{{ sin_costo }} sin costo</span>){% endif %}.
+</p>
+{% if toma_abierta %}
+<div class="alert alert-warning small">Hay una toma de inventario en conteo. Carga los costos <b>antes de cerrarla</b>: al cerrar, el costo de cada montura queda fijo en el reporte.</div>
+{% endif %}
+
+<div class="row g-3">
+  <div class="col-md-6"><div class="card h-100"><div class="card-body">
+    <h5 class="card-title">1. Descarga la plantilla</h5>
+    <p class="small text-muted">Trae todas las monturas activas con un <b>costo propuesto</b> ya puesto en la columna amarilla <b>Costo nuevo</b>: el costo de compra registrado si lo tiene; si no, 17 % del precio de venta (sin marca) o 40 % (de marca). Revisa y corrige lo que no esté bien.</p>
+    <a class="btn btn-outline-primary" href="?plantilla=1">Descargar plantilla Excel</a>
+  </div></div></div>
+  <div class="col-md-6"><div class="card h-100"><div class="card-body">
+    <h5 class="card-title">2. Sube la plantilla llena</h5>
+    <form method="post" enctype="multipart/form-data" class="d-flex flex-wrap gap-2">
+      {% csrf_token %}
+      <label class="visually-hidden" for="archivo">Archivo Excel</label>
+      <input id="archivo" type="file" name="archivo" accept=".xlsx" class="form-control" required>
+      <button class="btn btn-primary">Cargar costos</button>
+    </form>
+  </div></div></div>
+</div>
+
+{% if resultado %}
+<div class="card mt-3"><div class="card-body">
+  <h5 class="card-title">Resultado</h5>
+  <p class="mb-1">Actualizadas: <b>{{ resultado.cambiados }}</b> · Sin cambio: {{ resultado.sin_cambio }} · Con error: {{ resultado.errores|length|add:resultado.mas_errores }}</p>
+  {% if resultado.errores %}
+  <ul class="small text-danger mb-0">{% for e in resultado.errores %}<li>{{ e }}</li>{% endfor %}</ul>
+  {% if resultado.mas_errores %}<p class="small text-muted">… y {{ resultado.mas_errores }} más.</p>{% endif %}
+  {% endif %}
+</div></div>
+{% endif %}
+{% endblock %}

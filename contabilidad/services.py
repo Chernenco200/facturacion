@@ -2079,37 +2079,27 @@ def contabilizar_ingreso_venta(ticket):
 
     base_acumulada = Decimal("0.00")
 
+    # La línea de mayor importe absorbe la diferencia de redondeo.
+    # (Antes era la última, y si la última era de S/ 0 —p. ej. una
+    # montura de garantía— el asiento quedaba descuadrado en 1 céntimo.)
+    brutos = [
+        Decimal(str(d.cantidad)) * d.precio
+        for d in detalles
+    ]
+    bases = [
+        (b / factor_igv).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        for b in brutos
+    ]
+    if bases:
+        k = max(range(len(brutos)), key=lambda i: brutos[i])
+        bases[k] = base_imponible_total - (sum(bases) - bases[k])
+
     for indice, detalle in enumerate(
         detalles,
         start=1,
     ):
 
-        bruto_detalle = (
-            Decimal(str(detalle.cantidad))
-            * detalle.precio
-        )
-
-        # Para todas las líneas excepto la última,
-        # calculamos la base normalmente.
-        if indice < len(detalles):
-
-            base_detalle = (
-                bruto_detalle
-                / factor_igv
-            ).quantize(
-                Decimal("0.01"),
-                rounding=ROUND_HALF_UP,
-            )
-
-            base_acumulada += base_detalle
-
-        else:
-            # La última línea absorbe cualquier diferencia
-            # de redondeo para que cuadre exactamente.
-            base_detalle = (
-                base_imponible_total
-                - base_acumulada
-            )
+        base_detalle = bases[indice - 1]
 
         cuenta = cuenta_ingreso(detalle)
 
