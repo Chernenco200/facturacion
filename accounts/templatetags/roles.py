@@ -5,6 +5,8 @@ register = template.Library()
 def has_role(user, roles_csv: str):
     if not user.is_authenticated:
         return False
+    if user.is_superuser:
+        return True
     profile = getattr(user, "profile", None)
     if not profile:
         return False

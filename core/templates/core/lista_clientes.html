@@ -1,4 +1,5 @@
 {% extends 'core/base.html' %}
+{% load roles %}
 
 {% load static %}
 
@@ -129,12 +130,14 @@
 
                     <!-- ELIMINAR -->
 
+                    {% if request.user|has_role:"ADMIN" %}
                     <a
                         href="{% url 'eliminar_cliente' c.id %}"
                         class="btn btn-danger btn-sm"
                     >
                         Eliminar
                     </a>
+                    {% endif %}
 
                 </td>
 

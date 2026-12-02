@@ -2299,7 +2299,7 @@ def editar_cliente(request, cliente_id):
     })
 
 @transaction.atomic
-@role_required("ADMIN", "SUPERVISOR", "CAJA","VENDEDOR")
+@role_required("ADMIN")
 def eliminar_cliente(request, cliente_id):
     cliente = get_object_or_404(Cliente, id=cliente_id)
 
@@ -3258,7 +3258,7 @@ def kardex_detalle(request, producto_id):
 
 from .caja import get_or_create_caja
 
-@role_required("ADMIN", "SUPERVISOR", "CAJA", "VENDEDOR")
+@role_required("ADMIN", "SUPERVISOR", "CAJA")
 def caja_cobrar_saldo(request, fecha, ticket_id):
     fecha_dt = datetime.strptime(fecha, "%Y-%m-%d").date()
     caja = get_or_create_caja(fecha_dt)
@@ -3293,13 +3293,12 @@ def caja_cobrar_saldo(request, fecha, ticket_id):
 
 from .caja import importar_cobros_a_caja
 
-@role_required("ADMIN", "SUPERVISOR", "CAJA", "VENDEDOR")
+@role_required("ADMIN", "SUPERVISOR", "CAJA")
 def caja_importar_ventas(request, fecha):
     fecha_dt = datetime.strptime(fecha, "%Y-%m-%d").date()
     importar_cobros_a_caja(fecha_dt)
     return redirect("caja_detalle", fecha=fecha)
 
-@role_required("ADMIN", "CAJA", "VENDEDOR")
 @role_required("ADMIN", "SUPERVISOR", "CAJA")
 def caja_hoy(request):
     """
@@ -3308,7 +3307,7 @@ def caja_hoy(request):
     hoy = timezone.localdate()
     return redirect("caja_detalle", fecha=hoy.strftime("%Y-%m-%d"))
 
-@role_required("ADMIN", "SUPERVISOR", "CAJA", "VENDEDOR")
+@role_required("ADMIN", "SUPERVISOR", "CAJA")
 def caja_detalle(request, fecha):
     """
     Muestra la caja de una fecha específica
@@ -3344,7 +3343,7 @@ def caja_detalle(request, fecha):
     })
 
 
-@role_required("ADMIN", "SUPERVISOR", "CAJA", "VENDEDOR")
+@role_required("ADMIN", "SUPERVISOR", "CAJA")
 def caja_agregar_movimiento(request, fecha):
     """
     Movimiento manual (ingreso / egreso)
@@ -3615,7 +3614,7 @@ def saldos_pendientes(request):
         "q": q
     })
 
-@role_required("ADMIN", "SUPERVISOR", "CAJA", "VENDEDOR")
+@role_required("ADMIN", "SUPERVISOR", "CAJA")
 def caja_cerrar(request, fecha):
     fecha_dt = datetime.strptime(fecha, "%Y-%m-%d").date()
     caja = get_or_create_caja(fecha_dt)
@@ -3695,7 +3694,7 @@ def caja_reabrir(request, fecha):
     return redirect("caja_detalle", fecha=fecha)
 
 @login_required
-@role_required("ADMIN", "SUPERVISOR", "CAJA", "VENDEDOR")
+@role_required("ADMIN", "SUPERVISOR", "CAJA")
 def caja_reporte_pdf(request, fecha):
     fecha_dt = datetime.strptime(fecha, "%Y-%m-%d").date()
     caja = get_or_create_caja(fecha_dt)
@@ -4170,7 +4169,7 @@ def editar_venta(request, pk):
 
 
 @require_http_methods(["POST"])
-@role_required("ADMIN", "SUPERVISOR")
+@role_required("ADMIN")
 def eliminar_venta(request, pk):
     """Elimina un producto de un recibo (no el recibo completo)."""
 
@@ -4225,7 +4224,7 @@ def eliminar_venta(request, pk):
 
 
 @require_http_methods(["POST"])
-@role_required("ADMIN", "SUPERVISOR")
+@role_required("ADMIN")
 def eliminar_recibo(request, ticket_id):
     """
     Elimina un recibo ingresado por error, solo si todavía no
@@ -4288,7 +4287,7 @@ def eliminar_recibo(request, ticket_id):
     return redirect("lista_ventas")
 
 
-@role_required("ADMIN", "SUPERVISOR", "CAJA", "VENDEDOR")
+@role_required("ADMIN", "SUPERVISOR", "CAJA")
 def eliminar_movimiento(request, id):
     movimiento = get_object_or_404(MovimientoCaja.objects.select_related("caja"), id=id)
     fecha = movimiento.caja.fecha.strftime("%Y-%m-%d")
