@@ -293,6 +293,66 @@ def escalar_barras(serie, extra=0.0, alto=170):
     return round(extra / tope * alto) if extra else 0
 
 
+DIAS_SEMANA = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]
+
+
+def semana_vs_anio_anterior(hasta, hoy, ancho=720, alto=250):
+    """
+    Semana de lunes a domingo que contiene 'hasta', día por día, contra la misma
+    semana del año anterior (364 días antes: mismo día de la semana).
+    Devuelve los puntos ya listos para dibujar un gráfico de líneas en SVG.
+    """
+    lunes = hasta - timedelta(days=hasta.weekday())
+    corte = min(hasta, hoy)
+    dias = [lunes + timedelta(days=i) for i in range(7)]
+
+    def por_dia(ini, fin):
+        return {r["fecha_emision"]: f(r["s"]) for r in
+                tickets(ini, fin).values("fecha_emision").annotate(s=Sum("total"))}
+
+    actual = por_dia(lunes, dias[-1])
+    previo = por_dia(lunes - timedelta(days=364), dias[-1] - timedelta(days=364))
+    filas = []
+    for i, d in enumerate(dias):
+        d_ant = d - timedelta(days=364)
+        filas.append({
+            "dia": DIAS_SEMANA[i], "fecha": d, "fecha_ant": d_ant,
+            "actual": actual.get(d, 0.0) if d <= corte else None,
+            "anterior": previo.get(d_ant, 0.0),
+        })
+
+    izq, der, arriba, abajo = 64, 40, 22, 34
+    tope = max([x["anterior"] for x in filas] + [x["actual"] or 0 for x in filas] + [1])
+    paso_y = 500 if tope <= 3000 else 1000 if tope <= 8000 else 2000
+    tope = (int(tope // paso_y) + 1) * paso_y
+    w, h = ancho - izq - der, alto - arriba - abajo
+
+    def xy(i, v):
+        return round(izq + w * i / 6, 1), round(arriba + h - h * v / tope, 1)
+
+    for i, x in enumerate(filas):
+        x["x"], x["y_ant"] = xy(i, x["anterior"])
+        x["y_act"] = xy(i, x["actual"])[1] if x["actual"] is not None else None
+    lineas_y = [{"y": xy(0, v)[1], "valor": f"{v:,.0f}"} for v in range(0, int(tope) + 1, paso_y)]
+    puntos_act = [x for x in filas if x["actual"] is not None]
+    total_act = sum(x["actual"] for x in puntos_act)
+    total_ant_mismos = sum(x["anterior"] for x in puntos_act)
+    return {
+        "ancho": ancho, "alto": alto, "izq": izq, "der": ancho - der, "base": arriba + h,
+        "filas": filas,
+        "lineas_y": lineas_y,
+        "linea_act": " ".join(f"{x['x']},{x['y_act']}" for x in puntos_act),
+        "linea_ant": " ".join(f"{x['x']},{x['y_ant']}" for x in filas),
+        "anio": lunes.year, "anio_ant": (lunes - timedelta(days=364)).year,
+        "desde": lunes, "hasta": dias[-1],
+        "total_act": total_act,
+        "total_ant_mismos": total_ant_mismos,
+        "total_ant_semana": sum(x["anterior"] for x in filas),
+        "dias_con_dato": len(puntos_act),
+        "variacion": round((total_act - total_ant_mismos) / total_ant_mismos * 100, 1) if total_ant_mismos else None,
+    }
+
+
 def ultimos_meses(hasta, hoy, n=6):
     equilibrio = P("DASH_EQUILIBRIO", primer_dia(hasta))
     meses = []
@@ -533,6 +593,7 @@ def datos(preset="mes", desde_txt=None, hasta_txt=None, hoy=None, ahora=None):
         "mejor": mejor if mejor and mejor["valor"] else None,
         "meses": meses,
         "equilibrio_w": equilibrio_w,
+        "semana": semana_vs_anio_anterior(hasta, hoy),
         "vendedores": vendedores,
         "esperado": esperado,
         "clientes": clientes(desde, hasta),

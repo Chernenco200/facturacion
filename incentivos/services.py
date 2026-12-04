@@ -495,9 +495,12 @@ def inventario_del_trabajador(usuario):
     toma = TomaInventario.objects.filter(estado=TomaInventario.Estado.EN_CONTEO).first()
     if not toma:
         return None
+    from core.inventario import resumen_por_zona
+
     tarea = _tarea_inventario(toma, usuario, crear=False)
     return {
         "toma": toma,
+        "resumen": resumen_por_zona(toma, usuario),
         "monturas": (tarea.datos or {}).get("monturas", 0) if tarea else 0,
         "puntos": tarea.puntos if tarea else Decimal("0"),
         "por_montura": tipo(TipoTarea.INV).puntos,

@@ -565,3 +565,35 @@ class InventarioConLectoraTests(TestCase):
                                  content_type="application/json", secure=True)
         self.assertEqual(r.status_code, 200, r.content[:200])
         self.assertEqual(r.json()["puntos_ic"], 0.5)
+
+
+class ResumenInventarioTests(InventarioConLectoraTests):
+    def test_resumen_por_vitrina(self):
+        from core import inventario as inv
+
+        inv.registrar_lectura(self.toma, "5001", self.u, "Vitrina Marca")
+        inv.registrar_lectura(self.toma, "5002", self.u, "Vitrina Mujer")
+        inv.registrar_lectura(self.toma, "5002", self.u, "Vitrina Mujer")
+        inv.registrar_lectura(self.toma, "9999", self.u, "Vitrina Mujer")  # no existe: no cuenta
+        inv.registrar_lectura(self.toma, "5001", self.otro, "Vitrina Marca")  # otra persona
+        r = inv.resumen_por_zona(self.toma, self.u)
+        self.assertEqual([(z["zona"], z["total"]) for z in r["zonas"]], [("Vitrina Marca", 1), ("Vitrina Mujer", 2)])
+        self.assertEqual((r["hoy"], r["total"]), (3, 3))
+        self.assertEqual(inv.zonas_de_la_toma(self.toma), ["Vitrina Marca", "Vitrina Mujer"])
+
+    def test_tarea_antigua_de_inventario_sin_formulario(self):
+        tarea = Tarea.objects.create(tipo=TipoTarea.objects.get(codigo="INV"), exhibidor="Vitrina 2",
+                                     asignada_a=self.u, estado=Tarea.EN_CURSO, inicio=S.ahora())
+        self.u.profile.rol = "VENDEDOR"
+        self.u.profile.save()
+        self.client.force_login(self.u)
+        self.escanear("5001")
+        with mock.patch("incentivos.middleware.dentro_de_horario", return_value=True):
+            r = self.client.get(f"/incentivos/tarea/{tarea.pk}/", secure=True)
+            self.assertEqual(r.status_code, 200)
+            self.assertNotContains(r, 'name="contadas"')
+            self.assertContains(r, "Sin vitrina")
+            r = self.client.post(f"/incentivos/tarea/{tarea.pk}/", {"accion": "terminar"}, secure=True)
+        self.assertRedirects(r, "/incentivos/", fetch_redirect_response=False)
+        self.assertFalse(Tarea.objects.filter(pk=tarea.pk).exists())
+        self.assertEqual(self.puntos(), Decimal("0.5"))  # los puntos del escaneo se mantienen

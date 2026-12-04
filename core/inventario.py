@@ -652,3 +652,31 @@ def faltantes_recurrentes(minimo=2):
         .filter(veces__gte=minimo)
         .order_by("-veces", "producto__cod")
     )
+
+
+def resumen_por_zona(toma, usuario):
+    """
+    Lo que escaneó un usuario en la toma, por vitrina: hoy y en total.
+    Solo cuenta lecturas válidas (código existente y no deshechas).
+    """
+    from django.db.models import Count, Q
+
+    hoy = timezone.localdate()
+    filas = (
+        toma.lecturas.filter(usuario=usuario, anulada=False, producto__isnull=False)
+        .values("zona")
+        .annotate(total=Count("id"), hoy=Count("id", filter=Q(fecha_hora__date=hoy)))
+        .order_by("zona")
+    )
+    zonas = [{"zona": f["zona"] or "Sin vitrina", "hoy": f["hoy"], "total": f["total"]} for f in filas]
+    zonas.sort(key=lambda z: (z["zona"] == "Sin vitrina", z["zona"].lower()))
+    return {
+        "zonas": zonas,
+        "hoy": sum(z["hoy"] for z in zonas),
+        "total": sum(z["total"] for z in zonas),
+    }
+
+
+def zonas_de_la_toma(toma):
+    """Vitrinas que ya se usaron en la toma (para sugerirlas al escribir)."""
+    return sorted({z for z in toma.lecturas.exclude(zona="").values_list("zona", flat=True)}, key=str.lower)

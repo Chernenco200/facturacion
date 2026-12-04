@@ -11,7 +11,12 @@
 {% if inventario %}
 <div class="alert alert-info d-flex flex-wrap justify-content-between align-items-center gap-2">
   <div><b>Toma de inventario abierta.</b> Cada montura que escaneas suma {{ inventario.por_montura }} puntos. Pónganse de acuerdo para no escanear la misma vitrina.<br>
-  <small>Llevas {{ inventario.monturas }} montura{{ inventario.monturas|pluralize }} · {{ inventario.puntos }} puntos.</small></div>
+  <small>Llevas {{ inventario.monturas }} montura{{ inventario.monturas|pluralize }} · {{ inventario.puntos }} puntos.</small>
+  <table class="table table-sm mb-0 mt-2 small bg-white" style="max-width:420px">
+    <thead><tr><th>Vitrina</th><th class="text-end">Hoy</th><th class="text-end">Total</th></tr></thead>
+    <tbody>{% for z in inventario.resumen.zonas %}<tr><td>{{ z.zona }}</td><td class="text-end">{{ z.hoy }}</td><td class="text-end">{{ z.total }}</td></tr>{% empty %}<tr><td colspan="3" class="text-muted">Aún no escaneas monturas.</td></tr>{% endfor %}</tbody>
+    <tfoot><tr class="fw-semibold"><td>Total</td><td class="text-end">{{ inventario.resumen.hoy }}</td><td class="text-end">{{ inventario.resumen.total }}</td></tr></tfoot>
+  </table></div>
   <a class="btn btn-primary" href="{% url 'toma_escanear' inventario.toma.pk %}">Ir a escanear</a>
 </div>
 {% endif %}

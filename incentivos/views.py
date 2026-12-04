@@ -198,11 +198,16 @@ def tarea_detalle(request, pk):
         elif codigo == TipoTarea.WA_RESP:
             ok, msg = S.completar_wa_resp(tarea)
         elif codigo == TipoTarea.INV:
-            try:
-                ok, msg = S.completar_inv(tarea, int(request.POST.get("contadas", "0")),
-                                          int(request.POST.get("diferencias", "0")), request.POST.get("nota", ""))
-            except ValueError:
-                msg = "Escribe números enteros."
+            # El conteo se hace con la lectora: los puntos ya se sumaron por cada montura.
+            # Esta tarea antigua (por exhibidor) solo se cierra, sin formulario.
+            info = S.inventario_del_trabajador(request.user)
+            tarea.delete()
+            if info:
+                messages.success(request, f"Listo. Hoy escaneaste {info['resumen']['hoy']} monturas "
+                                          f"({info['resumen']['total']} en toda la toma, {info['puntos']} puntos).")
+            else:
+                messages.info(request, "Tarea cerrada. El inventario se cuenta con la lectora.")
+            return redirect("incentivos:panel")
         elif codigo == TipoTarea.TEL:
             tels = {k[4:]: v for k, v in request.POST.items() if k.startswith("tel_") and v.strip()}
             ok, msg = S.completar_tel(tarea, tels)
@@ -229,7 +234,7 @@ def tarea_detalle(request, pk):
 
         ctx["clientes"] = Cliente.objects.filter(pk__in=tarea.datos.get("clientes", []))
     if codigo == TipoTarea.INV:
-        ctx["unidad"] = P("INV_UNIDAD")
+        ctx["inventario"] = S.inventario_del_trabajador(request.user)
     if codigo == TipoTarea.MED:
         ctx["medidores"] = list(enumerate(P("MED_MEDIDORES")))
     ctx["minutos"] = tarea.minutos_trabajados

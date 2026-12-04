@@ -190,6 +190,46 @@
     </div>
   </section>
 
+  <!-- Semana actual vs. misma semana del año anterior -->
+  {% with w=d.semana %}
+  <section class="card-d">
+    <div class="d-flex flex-wrap justify-content-between gap-2 align-items-baseline">
+      <div style="font-weight:700">Semana del {{ w.desde|date:"d/m" }} al {{ w.hasta|date:"d/m" }} vs. la misma semana de {{ w.anio_ant }}</div>
+      <div class="d-flex flex-wrap gap-3" style="font-size:13px">
+        <span><span style="display:inline-block;width:18px;height:3px;background:#1D6FD8;vertical-align:middle"></span> {{ w.anio }}</span>
+        <span><span style="display:inline-block;width:18px;height:0;border-top:2px dashed #8A97AE;vertical-align:middle"></span> {{ w.anio_ant }}</span>
+      </div>
+    </div>
+    <div class="d-flex flex-wrap gap-4" style="margin:10px 0 4px">
+      <div><div class="lbl">{{ w.anio }} en {{ w.dias_con_dato }} día{{ w.dias_con_dato|pluralize }}</div><div style="font-size:22px;font-weight:800">{{ w.total_act|soles }}</div></div>
+      <div><div class="lbl">{{ w.anio_ant }}, mismos días</div><div style="font-size:22px;font-weight:800">{{ w.total_ant_mismos|soles }}</div></div>
+      <div><div class="lbl">Variación</div><div style="font-size:22px;font-weight:800" class="{% if w.variacion is not None and w.variacion < 0 %}mal{% else %}ok{% endif %}">{% if w.variacion is not None %}{% if w.variacion > 0 %}+{% endif %}{{ w.variacion|stringformat:".1f" }}%{% else %}—{% endif %}</div></div>
+      <div><div class="lbl">{{ w.anio_ant }}, semana completa</div><div style="font-size:22px;font-weight:800;color:#56627A">{{ w.total_ant_semana|soles }}</div></div>
+    </div>
+    <div style="overflow-x:auto">
+      <svg viewBox="0 0 {{ w.ancho }} {{ w.alto }}" style="width:100%;min-width:520px;height:auto;display:block" role="img"
+           aria-label="Ventas por día de la semana {{ w.anio }} comparadas con {{ w.anio_ant }}">
+        {% for g in w.lineas_y %}
+          <line x1="{{ w.izq }}" x2="{{ w.der }}" y1="{{ g.y|stringformat:'.1f' }}" y2="{{ g.y|stringformat:'.1f' }}" stroke="#E1E6EE" stroke-width="1"/>
+          <text x="{{ w.izq|add:'-8' }}" y="{{ g.y|stringformat:'.1f' }}" text-anchor="end" dominant-baseline="middle" font-size="12" fill="#56627A">{{ g.valor }}</text>
+        {% endfor %}
+        <polyline points="{{ w.linea_ant }}" fill="none" stroke="#8A97AE" stroke-width="2.5" stroke-dasharray="7 5" stroke-linejoin="round"/>
+        {% if w.linea_act %}<polyline points="{{ w.linea_act }}" fill="none" stroke="#1D6FD8" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>{% endif %}
+        {% for x in w.filas %}
+          <circle cx="{{ x.x|stringformat:'.1f' }}" cy="{{ x.y_ant|stringformat:'.1f' }}" r="4" fill="#fff" stroke="#8A97AE" stroke-width="2"><title>{{ x.dia }} {{ x.fecha_ant|date:"d/m/Y" }}: {{ x.anterior|soles }}</title></circle>
+          {% if x.actual is not None %}
+            <circle cx="{{ x.x|stringformat:'.1f' }}" cy="{{ x.y_act|stringformat:'.1f' }}" r="5" fill="#1D6FD8"><title>{{ x.dia }} {{ x.fecha|date:"d/m/Y" }}: {{ x.actual|soles }}</title></circle>
+            <text x="{{ x.x|stringformat:'.1f' }}" y="{{ x.y_act|stringformat:'.1f' }}" dy="-11" text-anchor="middle" font-size="12" font-weight="700" fill="#1554A8">{{ x.actual|miles }}</text>
+          {% endif %}
+          <text x="{{ x.x|stringformat:'.1f' }}" y="{{ w.base|add:'18' }}" text-anchor="middle" font-size="12" fill="#1B2438">{{ x.dia }}</text>
+          <text x="{{ x.x|stringformat:'.1f' }}" y="{{ w.base|add:'31' }}" text-anchor="middle" font-size="10" fill="#56627A">{{ x.fecha|date:"d/m" }}</text>
+        {% endfor %}
+      </svg>
+    </div>
+    <div class="sub" style="font-size:12px;margin-top:6px">Se compara cada día con el mismo día de la semana de hace 52 semanas (por ejemplo, viernes con viernes). La variación usa solo los días que ya pasaron.</div>
+  </section>
+  {% endwith %}
+
   <!-- Vendedores -->
   <section class="card-d">
     <div class="d-flex flex-wrap justify-content-between gap-2">

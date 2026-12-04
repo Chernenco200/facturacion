@@ -172,3 +172,21 @@ class AccesoTest(TestCase):
     def test_caja_no_ve_el_dashboard(self, _):
         self.client.force_login(usuario("caj", "CAJA"))
         self.assertEqual(self.client.get("/dashboard/data/").status_code, 403)
+
+
+class SemanaTest(TestCase):
+    def test_semana_contra_el_anio_anterior(self):
+        # viernes 4/12/2026: semana del lunes 30/11 al domingo 6/12
+        ticket(1, date(2026, 11, 30), "1000")
+        ticket(2, date(2026, 12, 1), "700")
+        ticket(3, date(2026, 12, 5), "999")  # después de hoy: no se dibuja
+        ticket(1_000_000_001, date(2025, 12, 1), "1100")  # lunes 1/12/2025 (364 días antes del 30/11/2026)
+        ticket(1_000_000_002, date(2025, 12, 6), "2000")  # sábado
+        w = dd.semana_vs_anio_anterior(date(2026, 12, 4), date(2026, 12, 4))
+        self.assertEqual(w["desde"], date(2026, 11, 30))
+        self.assertEqual([x["actual"] for x in w["filas"]], [1000, 700, 0, 0, 0, None, None])
+        self.assertEqual(w["filas"][0]["anterior"], 1100)
+        self.assertEqual(w["filas"][5]["anterior"], 2000)
+        self.assertEqual((w["total_act"], w["total_ant_mismos"], w["total_ant_semana"]), (1700, 1100, 3100))
+        self.assertEqual(w["dias_con_dato"], 5)
+        self.assertEqual(w["linea_act"].count(","), 5)

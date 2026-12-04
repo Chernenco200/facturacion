@@ -112,6 +112,8 @@ def toma_escanear(request, toma_id):
         "ultimas": ultimas,
         "total": toma.lecturas.filter(anulada=False).count(),
         "puede_gestionar": _rol(request) in GESTIONAN,
+        "resumen": inv.resumen_por_zona(toma, request.user),
+        "zonas": inv.zonas_de_la_toma(toma),
     })
 
 
@@ -162,6 +164,7 @@ def api_toma_lectura(request, toma_id):
         "codigo": (datos.get("codigo") or "").strip(),
         "hora": timezone.localtime().strftime("%H:%M:%S"),
         "puntos_ic": float(getattr(lectura, "puntos_ic", 0) or 0),
+        "resumen": inv.resumen_por_zona(toma, request.user),
     }
     return JsonResponse(respuesta)
 
@@ -178,6 +181,7 @@ def api_toma_deshacer(request, toma_id):
         "ok": True,
         "mensaje": f"Se deshizo la lectura de {lectura.codigo_leido}.",
         "total": toma.lecturas.filter(anulada=False).count(),
+        "resumen": inv.resumen_por_zona(toma, request.user),
     })
 
 
