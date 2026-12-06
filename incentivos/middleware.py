@@ -54,8 +54,8 @@ class HorarioAccesoMiddleware:
         if bloquear:
             logout(request)
             messages.warning(request, "Fuera del horario de trabajo: el sistema se usa de 9:00 a. m. a 7:45 p. m. "
-                                      "(domingos y feriados, según tu turno).")
-            return redirect("accounts:login")
+                                      "(domingos y feriados, según tu turno). Aquí sí puedes marcar tu entrada o salida.")
+            return redirect("incentivos:marcar")
         return self.get_response(request)
 
     def _debe_bloquear(self, request):

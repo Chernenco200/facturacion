@@ -179,6 +179,24 @@
     {% endif %}
     <form method="post" id="form-operacion">
         {% csrf_token %}
+        {% if propuesta_gasto %}
+            <input type="hidden" name="propuesta_gasto" value="{{ propuesta_gasto.id }}">
+            <div class="alert alert-info">
+                <strong>Propuesta del mes:</strong> {{ propuesta_gasto.gasto.nombre }}
+                ({{ propuesta_gasto.periodo }}) por S/ {{ propuesta_gasto.monto|floatformat:2 }}.
+                {{ propuesta_gasto.detalle }}. Corrige el importe con el recibo o el estado de cuenta antes de guardar.
+            </div>
+        {% endif %}
+        {% if movimiento_caja %}
+            <input type="hidden" name="movimiento_caja" value="{{ movimiento_caja.id }}">
+            <div class="alert alert-info">
+                <strong>Propuesta desde Caja:</strong>
+                egreso del {{ movimiento_caja.caja.fecha|date:"d/m/Y" }}
+                ({{ movimiento_caja.get_medio_pago_display }}, {{ movimiento_caja.get_categoria_display }}):
+                “{{ movimiento_caja.descripcion }}” por S/ {{ movimiento_caja.monto|floatformat:2 }}.
+                Revisa el concepto y el comprobante antes de guardar.
+            </div>
+        {% endif %}
         <!-- ================================================= -->
         <!-- DATOS DE LA OPERACIÓN -->
         <!-- ================================================= -->
@@ -223,7 +241,7 @@
                                 class="form-control"
                                 placeholder="Escriba para buscar: alquiler, luz, publicidad, útiles..."
                                 autocomplete="off"
-                                value=""
+                                value="{{ concepto_nombre }}"
                                 required
                             >
                             <div id="resultado-conceptos">
@@ -1388,4 +1406,4 @@
     actualizarFormaPago(true);
     actualizarResumen();
 </script>
-{% endblock %}
+{% endblock %}

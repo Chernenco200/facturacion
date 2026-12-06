@@ -158,6 +158,120 @@
             </div>
         {% endif %}
         <!-- ================================================= -->
+        <!-- GASTOS FIJOS Y COMISIÓN DE TARJETAS -->
+        <!-- ================================================= -->
+        <div class="card mb-4">
+            <div class="card-header">
+                <strong>Gastos fijos, sueldos y comisión de tarjetas del mes</strong>
+                <span class="badge bg-secondary">{{ cantidad_gastos_fijos }}</span>
+            </div>
+            <div class="card-body p-0">
+                {% if gastos_fijos %}
+                    <div class="table-responsive">
+                        <table class="table table-hover mb-0 align-middle">
+                            <thead>
+                                <tr>
+                                    <th>Gasto</th><th>Concepto</th><th>Base del monto</th>
+                                    <th class="text-end">Propuesto</th><th class="text-end">Ya registrado en el mes</th><th class="text-end">Acción</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for p in gastos_fijos %}
+                                    <tr>
+                                        <td><strong>{{ p.gasto.nombre }}</strong><br><span class="text-muted small">día {{ p.gasto.dia }}{% if p.gasto.cuenta_pago %} · sale de {{ p.gasto.cuenta_pago.codigo }}{% endif %}</span></td>
+                                        <td>{{ p.gasto.concepto.nombre }}</td>
+                                        <td class="small">{{ p.detalle }}</td>
+                                        <td class="text-end">{% if p.monto %}S/ {{ p.monto|floatformat:2 }}{% else %}<span class="badge bg-warning text-dark">Falta el monto</span>{% endif %}</td>
+                                        <td class="text-end">{% if p.ya_registrado %}<span class="text-danger">S/ {{ p.ya_registrado|floatformat:2 }}</span><br><span class="small text-muted">revisa que no se duplique</span>{% else %}—{% endif %}</td>
+                                        <td class="text-end">
+                                            <div class="d-flex flex-wrap gap-1 justify-content-end">
+                                                <a class="btn btn-sm btn-primary" href="{% url 'contabilidad:registrar_gasto_operacion' %}?propuesta={{ p.id }}">Validar</a>
+                                                <form method="post" action="{% url 'contabilidad:descartar_gasto_fijo' p.id %}" class="d-flex gap-1">
+                                                    {% csrf_token %}
+                                                    <label class="visually-hidden" for="motivo-g{{ p.id }}">Motivo</label>
+                                                    <input id="motivo-g{{ p.id }}" name="motivo" class="form-control form-control-sm" style="width:160px"
+                                                           placeholder="Motivo (p. ej. pagado por caja)" required>
+                                                    <button class="btn btn-sm btn-outline-secondary">Descartar</button>
+                                                </form>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    <p class="small text-muted p-3 mb-0">
+                        Se generan solos cada mes. La comisión de tarjetas se calcula con la tasa configurada sobre lo cobrado con tarjeta:
+                        al validar, pon el monto real del estado de cuenta del POS. Los montos, días y tasas se cambian en
+                        Admin › Gastos recurrentes, donde también puedes agregar otros (hosting, un trabajador nuevo…).
+                        Sueldos: valida al cierre del mes con lo que realmente se pagó por Yape en el mes (todos los adelantos).
+                        Si un gasto se pagó por caja, valídalo desde "Movimientos manuales de caja" y descarta aquí su propuesta.
+                    </p>
+                {% else %}
+                    <div class="p-3 text-muted">No hay gastos fijos por validar en este período.</div>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- ================================================= -->
+        <!-- MOVIMIENTOS MANUALES DE CAJA -->
+        <!-- ================================================= -->
+        <div class="card mb-4">
+            <div class="card-header">
+                <strong>Movimientos manuales de caja por validar</strong>
+                <span class="badge bg-secondary">{{ cantidad_movimientos_caja }}</span>
+            </div>
+            <div class="card-body p-0">
+                {% if movimientos_caja %}
+                    <div class="table-responsive">
+                        <table class="table table-hover mb-0 align-middle">
+                            <thead>
+                                <tr>
+                                    <th>Fecha</th><th>Tipo</th><th>Medio</th><th>Categoría</th><th>Descripción</th>
+                                    <th class="text-end">Monto</th><th class="text-end">Acción</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for m in movimientos_caja %}
+                                    <tr>
+                                        <td>{{ m.caja.fecha|date:"d/m/Y" }}</td>
+                                        <td>{% if m.tipo == "OUT" %}Egreso{% else %}Ingreso{% endif %}</td>
+                                        <td>{{ m.get_medio_pago_display }}</td>
+                                        <td>{{ m.get_categoria_display }}</td>
+                                        <td>{{ m.descripcion|default:"—" }}</td>
+                                        <td class="text-end">S/ {{ m.monto|floatformat:2 }}</td>
+                                        <td class="text-end">
+                                            <div class="d-flex flex-wrap gap-1 justify-content-end">
+                                                {% if m.tipo == "OUT" %}
+                                                    <a class="btn btn-sm btn-primary"
+                                                       href="{% url 'contabilidad:registrar_gasto_operacion' %}?movimiento={{ m.id }}">Validar como gasto</a>
+                                                {% endif %}
+                                                <form method="post" action="{% url 'contabilidad:caja_no_contable' m.id %}" class="d-flex gap-1">
+                                                    {% csrf_token %}
+                                                    <label class="visually-hidden" for="motivo-{{ m.id }}">Motivo</label>
+                                                    <input id="motivo-{{ m.id }}" name="motivo" class="form-control form-control-sm" style="width:170px"
+                                                           placeholder="Motivo (p. ej. retiro al banco)" required>
+                                                    <button class="btn btn-sm btn-outline-secondary">No es contable</button>
+                                                </form>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    <p class="small text-muted p-3 mb-0">
+                        Egresos e ingresos registrados a mano en Caja desde el inicio de la contabilidad.
+                        "Validar como gasto" abre el registro con los datos ya puestos y un concepto sugerido.
+                        Los ingresos manuales se registran como asiento manual o se marcan como no contables.
+                    </p>
+                {% else %}
+                    <div class="p-3 text-muted">No hay movimientos manuales de caja por validar en este período.</div>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- ================================================= -->
         <!-- COSTOS -->
         <!-- ================================================= -->
         <div class="card mb-4">

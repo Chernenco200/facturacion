@@ -182,7 +182,11 @@ class Version2Tests(TestCase):
             # secure=True: en producción (DEBUG apagado) Django redirige primero de http a https
             r = c.get("/incentivos/", secure=True)
         self.assertEqual(r.status_code, 302)
-        self.assertIn("/accounts/login", r["Location"])
+        self.assertIn("/incentivos/marcar", r["Location"])  # fuera de horario solo se puede marcar
+        with a_las(date(2026, 12, 7), 21, 0):
+            self.assertEqual(c.get("/incentivos/marcar/", secure=True).status_code, 200)
+            ok, msg = S.marcar(self.u, "entrada")
+        self.assertTrue(ok)  # la marcación no tiene restricción de hora
 
     def test_limite_de_devoluciones(self):
         tipo_tel = TipoTarea.objects.get(codigo="TEL")

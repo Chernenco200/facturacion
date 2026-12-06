@@ -29,7 +29,7 @@ from .models import (
     TomaInventario,
 )
 
-ESCANEAN = ("ADMIN", "SUPERVISOR", "VENDEDOR", "CAJA")
+ESCANEAN = ("ADMIN", "SUPERVISOR", "VENDEDOR", "CAJA", "TALLER")
 GESTIONAN = ("ADMIN", "SUPERVISOR")
 
 

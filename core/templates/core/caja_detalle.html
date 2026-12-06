@@ -162,7 +162,13 @@
             </td>
             <td>{{ m.get_medio_pago_display }}</td>
             <td>{{ m.get_categoria_display }}</td>
-            <td>{{ m.descripcion }}</td>
+            <td>{{ m.descripcion }}
+              {% if m.fuente == "MANUAL" %}
+                {% if m.estado_contable == "CONTABILIZADO" %}<span class="badge bg-primary">Contabilizado</span>
+                {% elif m.estado_contable == "NO_CONTABLE" %}<span class="badge bg-secondary">No contable</span>
+                {% else %}<span class="badge bg-warning text-dark">Por validar en contabilidad</span>{% endif %}
+              {% endif %}
+            </td>
             <td class="text-end">S/ {{ m.monto|floatformat:2 }}</td>
 
             <td>

@@ -4302,6 +4302,12 @@ def eliminar_movimiento(request, id):
                 "La caja de este día está cerrada. Para eliminar un "
                 "movimiento, un administrador debe reabrirla primero.",
             )
+        elif movimiento.estado_contable == "CONTABILIZADO":
+            messages.error(
+                request,
+                "Este movimiento ya está contabilizado. Anula primero la operación "
+                "en Contabilidad y luego elimínalo.",
+            )
         else:
             movimiento.delete()
             messages.success(request, "Movimiento eliminado correctamente.")

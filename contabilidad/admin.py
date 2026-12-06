@@ -564,3 +564,22 @@ class VentaAnuladaAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return False
+
+
+
+from .models import GastoRecurrente, PropuestaGastoMensual  # noqa: E402
+
+
+@admin.register(GastoRecurrente)
+class GastoRecurrenteAdmin(admin.ModelAdmin):
+    list_display = ("nombre", "tipo", "concepto", "monto", "tasa", "medios", "dia", "cuenta_pago", "activo")
+    list_editable = ("monto", "tasa", "dia", "activo")
+    list_filter = ("tipo", "activo")
+    autocomplete_fields = ("concepto", "cuenta_pago")
+
+
+@admin.register(PropuestaGastoMensual)
+class PropuestaGastoMensualAdmin(admin.ModelAdmin):
+    list_display = ("gasto", "periodo", "monto", "estado", "operacion", "motivo")
+    list_filter = ("estado", "periodo")
+    readonly_fields = ("operacion", "creada")

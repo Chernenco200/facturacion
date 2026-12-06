@@ -1,0 +1,79 @@
+{% extends 'core/base.html' %}
+{% block title %}Asiento de apertura{% endblock %}
+{% block content %}
+<div class="container-fluid" style="max-width:1100px">
+    <h2 class="mb-1">Asiento de apertura</h2>
+    <p class="text-muted">Saldos con los que empieza la contabilidad el {{ inicio|date:"d/m/Y" }}.</p>
+
+    {% if messages %}{% for m in messages %}
+        <div class="alert alert-{% if m.tags == 'error' %}danger{% else %}{{ m.tags }}{% endif %}">{{ m }}</div>
+    {% endfor %}{% endif %}
+
+    <div class="row g-3 mb-4">
+        <div class="col-md-6">
+            <div class="card h-100"><div class="card-body">
+                <h5>1. Monturas (inventario)</h5>
+                {% if monturas %}
+                    <p class="mb-0">Registrado: asiento N.° {{ monturas.numero }} del {{ monturas.fecha|date:"d/m/Y" }}.</p>
+                {% else %}
+                    <p class="mb-0 text-warning">Pendiente. Se registra con el stock y los costos de cada código
+                    (<code>python manage.py restaurar_stock --asiento</code>, después de cargar los costos).</p>
+                {% endif %}
+            </div></div>
+        </div>
+        <div class="col-md-6">
+            <div class="card h-100"><div class="card-body">
+                <h5>2. Demás saldos (caja, bancos, clientes, equipos, deudas)</h5>
+                {% if actual %}
+                    <p class="mb-0">Registrado: asiento N.° {{ actual.numero }} del {{ actual.fecha|date:"d/m/Y" }}.
+                    Si subes el Excel otra vez, este se anula y se registra el nuevo.</p>
+                {% else %}
+                    <p class="mb-0 text-warning">Pendiente.</p>
+                {% endif %}
+            </div></div>
+        </div>
+    </div>
+
+    <div class="card mb-4"><div class="card-body">
+        <a class="btn btn-outline-primary mb-3" href="?plantilla=1">Descargar plantilla (con datos del sistema)</a>
+        <form method="post" enctype="multipart/form-data" class="d-flex flex-wrap gap-2 align-items-center">
+            {% csrf_token %}
+            <input type="hidden" name="accion" value="previsualizar">
+            <label for="archivo" class="form-label mb-0">Excel lleno:</label>
+            <input id="archivo" type="file" name="archivo" accept=".xlsx" class="form-control" style="max-width:360px" required>
+            <button class="btn btn-primary">Ver vista previa</button>
+        </form>
+    </div></div>
+
+    {% if vista_previa %}
+        <div class="card mb-4">
+            <div class="card-header"><strong>Vista previa del asiento</strong></div>
+            <div class="table-responsive">
+                <table class="table table-sm mb-0">
+                    <thead><tr><th>Cuenta</th><th>Descripción</th><th class="text-end">Debe</th><th class="text-end">Haber</th></tr></thead>
+                    <tbody>
+                        {% for l in vista_previa.lineas %}
+                            <tr><td>{{ l.cuenta.codigo }} {{ l.cuenta.nombre }}</td><td>{{ l.descripcion }}</td>
+                                <td class="text-end">{% if l.debe %}{{ l.debe|floatformat:2 }}{% endif %}</td>
+                                <td class="text-end">{% if l.haber %}{{ l.haber|floatformat:2 }}{% endif %}</td></tr>
+                        {% endfor %}
+                    </tbody>
+                    <tfoot><tr class="fw-bold"><td colspan="2">Totales</td>
+                        <td class="text-end">{{ vista_previa.debe|floatformat:2 }}</td>
+                        <td class="text-end">{{ vista_previa.haber|floatformat:2 }}</td></tr></tfoot>
+                </table>
+            </div>
+            <div class="card-body">
+                {% if vista_previa.capital < 0 %}
+                    <div class="alert alert-warning">Las deudas son mayores que lo que la óptica tiene (sin contar las monturas): el capital queda en el Debe.</div>
+                {% endif %}
+                <form method="post">
+                    {% csrf_token %}
+                    <input type="hidden" name="accion" value="registrar">
+                    <button class="btn btn-success">Registrar asiento de apertura</button>
+                </form>
+            </div>
+        </div>
+    {% endif %}
+</div>
+{% endblock %}

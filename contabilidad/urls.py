@@ -8,6 +8,20 @@ app_name = "contabilidad"
 
 urlpatterns = [
 
+    path("asiento-apertura/", views.asiento_apertura, name="asiento_apertura"),
+
+    path(
+        "gastos-fijos/<int:propuesta_id>/descartar/",
+        views.descartar_gasto_fijo,
+        name="descartar_gasto_fijo",
+    ),
+
+    path(
+        "caja/<int:movimiento_id>/no-contable/",
+        views.caja_no_contable,
+        name="caja_no_contable",
+    ),
+
     path(
         "libro-diario/",
         views.libro_diario,

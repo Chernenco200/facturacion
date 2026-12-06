@@ -435,7 +435,7 @@ def reabrir_toma(toma):
 # 5. AJUSTE + KARDEX + ASIENTO
 # ============================================================
 
-def _crear_asiento_ajuste(ajuste):
+def _crear_asiento_ajuste(ajuste, inicial=None):
     """
     Toma mensual:
         Faltantes:  65901 Faltantes de inventario  /  20101 Monturas
@@ -444,7 +444,8 @@ def _crear_asiento_ajuste(ajuste):
         Sobrantes:  20101 Monturas                 /  50101 Capital aportado
         Faltantes:  50101 Capital aportado         /  20101 Monturas
     """
-    inicial = bool(ajuste.toma_id and ajuste.toma.es_inicial)
+    if inicial is None:
+        inicial = bool(ajuste.toma_id and ajuste.toma.es_inicial)
     cta_gasto = CUENTA_CAPITAL if inicial else CUENTA_FALTANTES
     cta_ingreso = CUENTA_CAPITAL if inicial else CUENTA_SOBRANTES
     from contabilidad.models import (
@@ -486,7 +487,7 @@ def _crear_asiento_ajuste(ajuste):
         )
 
     numero = (ultimo_numero_asiento(periodo) or 0) + 1
-    referencia = f"Toma #{ajuste.toma_id}" if ajuste.toma_id else f"Ajuste #{ajuste.pk}"
+    referencia = f"Toma #{ajuste.toma_id}" if ajuste.toma_id else f"Stock inicial (ajuste #{ajuste.pk})"
     asiento = AsientoContable.objects.create(
         numero=numero,
         fecha=fecha,

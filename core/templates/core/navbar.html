@@ -234,7 +234,7 @@
                 <!-- INVENTARIO (toma con lectora) -->
                 <!-- ========================================= -->
 
-                {% if request.user|has_role:"ADMIN,SUPERVISOR,VENDEDOR,CAJA" %}
+                {% if request.user|has_role:"ADMIN,SUPERVISOR,VENDEDOR,CAJA,TALLER" %}
 
                     <li class="nav-item dropdown">
 
@@ -521,6 +521,13 @@
                                 <a class="dropdown-item"
                                 href="{% url 'contabilidad:lista_conceptos_contables' %}">
                                     Crear cuenta
+                                </a>
+                            </li>
+
+                            <li>
+                                <a class="dropdown-item"
+                                href="{% url 'contabilidad:asiento_apertura' %}">
+                                    Asiento de apertura
                                 </a>
                             </li>
 

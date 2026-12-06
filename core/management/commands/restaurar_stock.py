@@ -9,8 +9,11 @@ y queda dentro del Kardex: las ventas desde el 1/12 lo descuentan normalmente.
     python manage.py restaurar_stock               # solo muestra lo que haría
     python manage.py restaurar_stock --confirmar   # lo hace
     python manage.py restaurar_stock --costos      # después de cargar costos: los pasa al ajuste
+    python manage.py restaurar_stock --asiento     # asiento de apertura del inventario (20101 / 50101)
 
-No crea asientos contables ni toca las ventas.
+El asiento de apertura se hace una vez cargados los costos: valoriza el stock
+restaurado al costo de cada producto, con fecha 01/12/2026. Si después cambian
+los costos, --costos rehace ese asiento.
 """
 import csv
 from datetime import datetime, time
@@ -34,11 +37,15 @@ class Command(BaseCommand):
         parser.add_argument("--confirmar", action="store_true")
         parser.add_argument("--costos", action="store_true",
                             help="Pasa el costo de compra actual de cada producto al ajuste ya creado.")
+        parser.add_argument("--asiento", action="store_true",
+                            help="Registra el asiento de apertura del inventario restaurado.")
 
-    def handle(self, *args, confirmar=False, costos=False, **opts):
+    def handle(self, *args, confirmar=False, costos=False, asiento=False, **opts):
         existente = AjusteInventario.objects.filter(observacion=MARCA).first()
         if costos:
             return self.actualizar_costos(existente)
+        if asiento:
+            return self.asiento_apertura(existente)
         if existente:
             raise CommandError(f"El stock ya se restauró (ajuste #{existente.pk}). No se hace dos veces.")
 
@@ -95,3 +102,29 @@ class Command(BaseCommand):
             for p in cambiados:
                 recalcular_kardex_producto(p)
         self.stdout.write(self.style.SUCCESS(f"Costos pasados al ajuste: {len(cambiados)} productos."))
+        from core.inventario import asiento_de
+        if cambiados and asiento_de(ajuste):
+            self.asiento_apertura(ajuste, rehacer=True)
+
+    def asiento_apertura(self, ajuste, rehacer=False):
+        from contabilidad.models import AsientoContable
+        from core.inventario import _crear_asiento_ajuste, asiento_de
+
+        if not ajuste:
+            raise CommandError("Primero restaura el stock con --confirmar.")
+        sin_costo = ajuste.detalles.filter(costo_unitario__lte=0).count()
+        with transaction.atomic():
+            previo = asiento_de(ajuste)
+            if previo:
+                previo.estado = AsientoContable.Estado.ANULADO
+                previo.save(update_fields=["estado", "actualizado_en"])
+            nuevo = _crear_asiento_ajuste(ajuste, inicial=True)
+        if nuevo is None:
+            raise CommandError("El stock restaurado no tiene costo: carga los costos y ejecuta --costos primero.")
+        total = sum(d.debe for d in nuevo.detalles.all())
+        accion = "rehecho" if previo else "registrado"
+        self.stdout.write(self.style.SUCCESS(
+            f"Asiento de apertura {accion}: N.° {nuevo.numero} por S/ {total:,.2f} "
+            f"(20101 Mercaderías / 50101 Capital), fecha {nuevo.fecha:%d/%m/%Y}."))
+        if sin_costo:
+            self.stdout.write(self.style.WARNING(f"{sin_costo} productos siguen sin costo (valen S/ 0)."))

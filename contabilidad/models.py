@@ -3834,3 +3834,73 @@ class VentaAnulada(models.Model):
 
     def __str__(self):
         return f"Recibo {self.numero_recibo:06d} anulado"
+
+
+# =====================================================================
+# GASTOS FIJOS Y COMISIONES DE TARJETA (propuestas mensuales)
+# =====================================================================
+
+class GastoRecurrente(models.Model):
+    """
+    Plantilla de un gasto que se repite cada mes (alquiler, contador, luz…) o de la
+    comisión de tarjetas. Cada mes genera una propuesta en Contabilidad › Pendientes
+    para validarla con el monto real.
+    """
+
+    class Tipo(models.TextChoices):
+        FIJO = "FIJO", "Gasto fijo mensual"
+        COMISION_TARJETA = "COMISION_TARJETA", "Comisión de cobros (% de lo cobrado por tarjeta, Yape empresa…)"
+
+    nombre = models.CharField(max_length=120)
+    tipo = models.CharField(max_length=20, choices=Tipo.choices, default=Tipo.FIJO)
+    concepto = models.ForeignKey("ConceptoOperacion", on_delete=models.PROTECT, related_name="gastos_recurrentes")
+    monto = models.DecimalField(max_digits=12, decimal_places=2, default=0,
+                                help_text="Monto estimado del mes (gasto fijo). Se corrige al validar.")
+    tasa = models.DecimalField(max_digits=5, decimal_places=2, default=0,
+                               help_text="Comisión: % sobre lo cobrado con los medios indicados (incluye IGV).")
+    medios = models.CharField(max_length=60, default="TARJETA", blank=True,
+                              help_text="Comisión: medios de pago separados por coma (TARJETA, YAPE, PLIN…).")
+    dia = models.PositiveSmallIntegerField(default=1, help_text="Día del mes en que se registra (1–28).")
+    forma_pago = models.CharField(max_length=20, default="BANCO",
+                                  help_text="EFECTIVO o BANCO (transferencia o descuento del banco).")
+    cuenta_pago = models.ForeignKey("CuentaContable", null=True, blank=True, on_delete=models.PROTECT,
+                                    related_name="gastos_recurrentes",
+                                    help_text="Cuenta de donde sale el pago: 10101 Caja, 10401 (Yape y "
+                                              "transferencias), 10402 (POS / tarjeta). Vacío: según la forma de pago.")
+    activo = models.BooleanField(default=True)
+    observacion = models.CharField(max_length=255, blank=True, default="")
+
+    class Meta:
+        verbose_name = "Gasto recurrente"
+        verbose_name_plural = "Gastos recurrentes"
+        ordering = ["dia", "nombre"]
+
+    def __str__(self):
+        return self.nombre
+
+
+class PropuestaGastoMensual(models.Model):
+
+    class Estado(models.TextChoices):
+        PENDIENTE = "PENDIENTE", "Por validar"
+        CONTABILIZADA = "CONTABILIZADA", "Contabilizada"
+        DESCARTADA = "DESCARTADA", "Descartada"
+
+    gasto = models.ForeignKey(GastoRecurrente, on_delete=models.CASCADE, related_name="propuestas")
+    periodo = models.ForeignKey("PeriodoContable", on_delete=models.CASCADE, related_name="propuestas_gasto")
+    monto = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    detalle = models.CharField(max_length=255, blank=True, default="")
+    estado = models.CharField(max_length=15, choices=Estado.choices, default=Estado.PENDIENTE)
+    operacion = models.ForeignKey("OperacionContable", null=True, blank=True, on_delete=models.SET_NULL,
+                                  related_name="propuestas_gasto")
+    motivo = models.CharField(max_length=255, blank=True, default="")
+    creada = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Propuesta de gasto mensual"
+        verbose_name_plural = "Propuestas de gasto mensual"
+        unique_together = [("gasto", "periodo")]
+        ordering = ["gasto__dia", "gasto__nombre"]
+
+    def __str__(self):
+        return f"{self.gasto} {self.periodo}"

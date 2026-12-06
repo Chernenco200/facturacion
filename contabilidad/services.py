@@ -2282,6 +2282,14 @@ def contabilizar_cobros_ticket(ticket):
 
         fecha_pago = timezone.localtime(pago.fecha_hora).date()
 
+        # Cobros anteriores al inicio de la contabilidad (asiento de
+        # apertura): ya están dentro del saldo inicial de 12101 Clientes.
+        from core.kardex import inicio_inventario
+        inicio_contable = inicio_inventario()
+        if inicio_contable and fecha_pago < inicio_contable:
+            pagos_omitidos.append(pago.id)
+            continue
+
         periodo = (
             PeriodoContable.objects
             .filter(

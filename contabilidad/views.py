@@ -4902,8 +4902,20 @@ def pendientes_contables(request):
     # 12. PENDIENTES BLOQUEANTES
     # ========================================================
 
+    # Movimientos manuales de caja por validar
+    from .caja_propuestas import movimientos_por_validar
+    movimientos_caja = list(movimientos_por_validar(periodo))
+    cantidad_movimientos_caja = len(movimientos_caja)
+
+    # Gastos fijos y comisión de tarjetas del mes
+    from .gastos_recurrentes import pendientes as gastos_fijos_pendientes
+    gastos_fijos = gastos_fijos_pendientes(periodo)
+    cantidad_gastos_fijos = len(gastos_fijos)
+
     total_pendientes = (
-        cantidad_propuestas
+        cantidad_movimientos_caja
+        + cantidad_gastos_fijos
+        + cantidad_propuestas
         + cantidad_compras_directas
         + cantidad_pagos_proveedor
         + cantidad_pagos_operacion
@@ -5020,6 +5032,11 @@ def pendientes_contables(request):
 
         "periodo_sin_pendientes":
             periodo_sin_pendientes,
+
+        "movimientos_caja": movimientos_caja,
+        "cantidad_movimientos_caja": cantidad_movimientos_caja,
+        "gastos_fijos": gastos_fijos,
+        "cantidad_gastos_fijos": cantidad_gastos_fijos,
     }
 
     return render(
@@ -6426,6 +6443,37 @@ def registrar_gasto_operacion(request):
         "observacion": "",
     }
 
+    # Propuesta desde un movimiento manual de caja (Contabilidad › Pendientes)
+    from core.models import MovimientoCaja
+    from .caja_propuestas import datos_propuesta, vincular
+
+    movimiento_caja = None
+    concepto_nombre = ""
+    mov_id = request.POST.get("movimiento_caja") or request.GET.get("movimiento")
+    if mov_id:
+        movimiento_caja = (MovimientoCaja.objects.select_related("caja")
+                           .filter(pk=mov_id, estado_contable="PENDIENTE", tipo="OUT").first())
+        if movimiento_caja is None:
+            messages.warning(request, "Ese movimiento de caja ya fue validado o no es un egreso.")
+    if movimiento_caja and request.method != "POST":
+        propuesta, concepto_prop = datos_propuesta(movimiento_caja, list(conceptos), list(cuentas_pago))
+        datos_formulario.update(propuesta)
+        concepto_nombre = concepto_prop.nombre if concepto_prop else ""
+
+    # Propuesta de gasto fijo o comisión de tarjetas
+    from .gastos_recurrentes import datos_propuesta as datos_gasto_fijo, vincular as vincular_gasto_fijo
+    from .models import PropuestaGastoMensual
+
+    propuesta_gasto = None
+    prop_id = request.POST.get("propuesta_gasto") or request.GET.get("propuesta")
+    if prop_id:
+        propuesta_gasto = (PropuestaGastoMensual.objects.select_related("gasto", "periodo")
+                           .filter(pk=prop_id, estado=PropuestaGastoMensual.Estado.PENDIENTE).first())
+        if propuesta_gasto is None:
+            messages.warning(request, "Esa propuesta ya fue validada o descartada.")
+    if propuesta_gasto and request.method != "POST":
+        datos_formulario.update(datos_gasto_fijo(propuesta_gasto, list(cuentas_pago)))
+
     # ========================================================
     # POST
     # ========================================================
@@ -6837,6 +6885,14 @@ def registrar_gasto_operacion(request):
                     )
                 )
 
+                if movimiento_caja:
+                    vincular(movimiento_caja.pk, operacion)
+                    return redirect("contabilidad:pendientes_contables")
+
+                if propuesta_gasto:
+                    vincular_gasto_fijo(propuesta_gasto.pk, operacion)
+                    return redirect("contabilidad:pendientes_contables")
+
                 return redirect(
                     "contabilidad:registrar_gasto_operacion"
                 )
@@ -6892,6 +6948,10 @@ def registrar_gasto_operacion(request):
         "cuentas_por_pagar": cuentas_por_pagar,
         "formas_pago": OperacionContable.FormaPago.choices,
         "datos": datos_formulario,
+        "movimiento_caja": movimiento_caja,
+        "propuesta_gasto": propuesta_gasto,
+        "concepto_nombre": concepto_nombre or next(
+            (c.nombre for c in conceptos if str(c.id) == str(datos_formulario.get("concepto"))), ""),
         "clasificacion_conceptos": clasificacion_conceptos,
         "terceros_existentes": (
             Tercero.objects
@@ -8328,3 +8388,95 @@ def registrar_pago_tercero_view(request, tercero_id):
             "datos": datos,
         },
     )
+
+
+
+def caja_no_contable(request, movimiento_id):
+    """Descarta un movimiento manual de caja: no genera asiento (con motivo)."""
+    from core.models import MovimientoCaja
+    from .caja_propuestas import marcar_no_contable
+
+    mov = get_object_or_404(MovimientoCaja, pk=movimiento_id, estado_contable="PENDIENTE")
+    if request.method == "POST":
+        motivo = (request.POST.get("motivo") or "").strip()
+        if not motivo:
+            messages.error(request, "Escribe el motivo (por ejemplo: retiro de efectivo al banco).")
+        else:
+            marcar_no_contable(mov, motivo, request.user)
+            messages.success(request, f"Movimiento de caja del {mov.caja.fecha:%d/%m} marcado como no contable.")
+    return redirect("contabilidad:pendientes_contables")
+
+
+
+def descartar_gasto_fijo(request, propuesta_id):
+    """Descarta la propuesta del mes (p. ej. ya se registró por caja, o no hubo ese gasto)."""
+    from .gastos_recurrentes import descartar
+    from .models import PropuestaGastoMensual
+
+    prop = get_object_or_404(PropuestaGastoMensual, pk=propuesta_id, estado=PropuestaGastoMensual.Estado.PENDIENTE)
+    if request.method == "POST":
+        motivo = (request.POST.get("motivo") or "").strip()
+        if not motivo:
+            messages.error(request, "Escribe el motivo (por ejemplo: ya se registró por caja).")
+        else:
+            descartar(prop, f"{motivo} ({request.user.username})")
+            messages.success(request, f"{prop.gasto.nombre}: propuesta del mes descartada.")
+    return redirect(f"{reverse('contabilidad:pendientes_contables')}?periodo={prop.periodo_id}")
+
+
+
+def asiento_apertura(request):
+    """Plantilla, carga y registro del asiento de apertura de saldos."""
+    from django.http import HttpResponse
+
+    from . import apertura
+
+    if request.GET.get("plantilla"):
+        resp = HttpResponse(
+            apertura.plantilla_excel(),
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+        resp["Content-Disposition"] = 'attachment; filename="Asiento_de_apertura_Optica_IC.xlsx"'
+        return resp
+
+    clave = "apertura_filas"
+    vista_previa = None
+    if request.method == "POST":
+        accion = request.POST.get("accion")
+        if accion == "previsualizar":
+            archivo = request.FILES.get("archivo")
+            if not archivo:
+                messages.error(request, "Elige el Excel lleno.")
+            else:
+                try:
+                    filas = apertura.leer_excel(archivo)
+                    lineas, capital = apertura.construir_lineas(filas)
+                    request.session[clave] = apertura.filas_a_sesion(filas)
+                    vista_previa = {"lineas": lineas, "capital": capital,
+                                    "debe": sum(l["debe"] for l in lineas),
+                                    "haber": sum(l["haber"] for l in lineas)}
+                except ValidationError as exc:
+                    for m in exc.messages:
+                        messages.error(request, m)
+        elif accion == "registrar":
+            filas = apertura.filas_de_sesion(request.session.get(clave))
+            if not filas:
+                messages.error(request, "Vuelve a subir el Excel.")
+            else:
+                try:
+                    asiento, previo = apertura.registrar(filas)
+                    request.session.pop(clave, None)
+                    extra = f" (el N.° {previo.numero} quedó anulado)" if previo else ""
+                    messages.success(request, f"Asiento de apertura N.° {asiento.numero} registrado{extra}.")
+                    return redirect("contabilidad:asiento_apertura")
+                except ValidationError as exc:
+                    for m in exc.messages:
+                        messages.error(request, m)
+
+    actual = apertura.asiento_actual()
+    return render(request, "contabilidad/asiento_apertura.html", {
+        "inicio": apertura.fecha_inicio(),
+        "vista_previa": vista_previa,
+        "actual": actual,
+        "monturas": apertura.asiento_monturas(),
+    })

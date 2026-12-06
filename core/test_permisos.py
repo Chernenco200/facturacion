@@ -13,7 +13,7 @@ from unittest.mock import patch
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
-from core.models import CajaDia, Cliente, DetalleTicketVenta, MovimientoCaja, TicketVenta
+from core.models import CajaDia, Cliente, DetalleTicketVenta, MovimientoCaja, TicketVenta, TomaInventario
 from core.test_seguridad import AJUSTES_PRUEBA, crear_usuario
 
 
@@ -110,3 +110,13 @@ class PermisosTests(TestCase):
         mov = MovimientoCaja.objects.create(caja=caja, tipo="IN", monto=Decimal("50"))
         self.client.post(f"/caja/movimiento/{mov.id}/eliminar/")
         self.assertFalse(MovimientoCaja.objects.filter(id=mov.id).exists())
+
+
+@override_settings(**AJUSTES_PRUEBA)
+@patch("incentivos.middleware.dentro_de_horario", return_value=True)
+class InventarioTallerTests(TestCase):
+    def test_biselador_escanea_inventario(self, _):
+        toma = TomaInventario.objects.create()
+        self.client.force_login(crear_usuario("bisel", "TALLER"))
+        self.assertEqual(self.client.get("/inventario/").status_code, 200)
+        self.assertEqual(self.client.get(f"/inventario/{toma.pk}/escanear/").status_code, 200)
