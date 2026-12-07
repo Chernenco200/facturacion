@@ -246,6 +246,8 @@
                                                     <a class="btn btn-sm btn-primary"
                                                        href="{% url 'contabilidad:registrar_gasto_operacion' %}?movimiento={{ m.id }}">Validar como gasto</a>
                                                 {% endif %}
+                                                <a class="btn btn-sm {% if m.tipo == 'OUT' %}btn-outline-primary{% else %}btn-primary{% endif %}"
+                                                   href="{% url 'contabilidad:caja_clasificar' m.id %}">Clasificar en cuenta</a>
                                                 <form method="post" action="{% url 'contabilidad:caja_no_contable' m.id %}" class="d-flex gap-1">
                                                     {% csrf_token %}
                                                     <label class="visually-hidden" for="motivo-{{ m.id }}">Motivo</label>
@@ -263,7 +265,8 @@
                     <p class="small text-muted p-3 mb-0">
                         Egresos e ingresos registrados a mano en Caja desde el inicio de la contabilidad.
                         "Validar como gasto" abre el registro con los datos ya puestos y un concepto sugerido.
-                        Los ingresos manuales se registran como asiento manual o se marcan como no contables.
+                        "Clasificar en cuenta" sirve para ingresos (aporte del dueño, préstamo, cobro de un saldo antiguo, otros ingresos)
+                        y para egresos que no son gasto (depósito al banco, retiro del dueño, adelanto de sueldo, pago de préstamo o impuestos).
                     </p>
                 {% else %}
                     <div class="p-3 text-muted">No hay movimientos manuales de caja por validar en este período.</div>

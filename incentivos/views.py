@@ -375,8 +375,17 @@ def gerencia(request):
         "cerrado": CierreMensual.objects.filter(periodo=periodo).exists(),
         "cierres": CierreMensual.objects.filter(periodo=periodo).select_related("usuario"),
         "puede_cerrar": hoy() > ultimo_dia(periodo),
+        "inventario": _inventario_tienda(),
     }
     return render(request, "incentivos/gerencia.html", ctx)
+
+
+def _inventario_tienda():
+    from core.inventario import resumen_tienda
+    from core.models import TomaInventario
+
+    toma = TomaInventario.objects.filter(estado=TomaInventario.Estado.EN_CONTEO).first()
+    return resumen_tienda(toma) if toma else None
 
 
 @gerencia_required

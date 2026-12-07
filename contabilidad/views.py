@@ -8035,6 +8035,28 @@ def impuestos_mensuales(request):
             or periodos.first()
         )
 
+    if request.method == "POST" and periodo and request.POST.get("accion") in ("pago", "anular_pago"):
+        from datetime import date as _date
+
+        from .impuestos import anular_pago, registrar_pago
+
+        try:
+            if request.POST["accion"] == "pago":
+                try:
+                    fecha = _date.fromisoformat(request.POST.get("fecha", ""))
+                    monto = Decimal(request.POST.get("monto") or "0").quantize(Decimal("0.01"))
+                except (ValueError, ArithmeticError):
+                    raise ValidationError("Revisa la fecha y el monto.")
+                a = registrar_pago(periodo, request.POST.get("impuesto"), fecha, monto,
+                                   request.POST.get("cuenta_pago"), (request.POST.get("referencia") or "").strip())
+                messages.success(request, f"Pago registrado (asiento N.° {a.numero}).")
+            else:
+                a = anular_pago(request.POST.get("asiento"))
+                messages.success(request, f"Pago anulado (asiento N.° {a.numero}).")
+        except ValidationError as error:
+            messages.error(request, " ".join(error.messages))
+        return redirect(f"{reverse('contabilidad:impuestos_mensuales')}?periodo={periodo.id}")
+
     if request.method == "POST" and periodo:
 
         try:
@@ -8062,14 +8084,22 @@ def impuestos_mensuales(request):
             f"{reverse('contabilidad:impuestos_mensuales')}?periodo={periodo.id}"
         )
 
+    from .impuestos import CUENTAS_PAGO, resumen_pagos
+
+    liquidacion = liquidacion_mensual(periodo) if periodo else None
+    pagos = None
+    if liquidacion:
+        pagos = {
+            "igv": resumen_pagos(periodo, "IGV", liquidacion["igv_a_pagar_redondeado"]),
+            "renta": resumen_pagos(periodo, "RENTA", liquidacion["renta_cuota"]),
+        }
     context = {
         "periodos": periodos,
         "periodo": periodo,
-        "liquidacion": (
-            liquidacion_mensual(periodo)
-            if periodo
-            else None
-        ),
+        "liquidacion": liquidacion,
+        "pagos": pagos,
+        "cuentas_pago": CUENTAS_PAGO,
+        "hoy": timezone.localdate(),
     }
 
     return render(
@@ -8479,4 +8509,34 @@ def asiento_apertura(request):
         "vista_previa": vista_previa,
         "actual": actual,
         "monturas": apertura.asiento_monturas(),
+    })
+
+
+
+def caja_clasificar(request, movimiento_id):
+    """Ingreso o egreso manual de caja → asiento contra la cuenta elegida."""
+    from core.models import MovimientoCaja
+
+    from . import caja_propuestas as CP
+    from .models import CuentaContable
+
+    mov = get_object_or_404(MovimientoCaja.objects.select_related("caja"), pk=movimiento_id,
+                            fuente="MANUAL", estado_contable="PENDIENTE")
+    opciones = CP.opciones(mov)
+    otras = CuentaContable.objects.filter(activo=True, acepta_movimientos=True).order_by("codigo")
+    if request.method == "POST":
+        codigo = (request.POST.get("cuenta") or "").strip()
+        if codigo == "otra":
+            codigo = (request.POST.get("otra_cuenta") or "").strip()
+        try:
+            asiento = CP.clasificar(mov, codigo, request.POST.get("glosa", ""), request.user)
+        except ValidationError as exc:
+            for m in exc.messages:
+                messages.error(request, m)
+        else:
+            messages.success(request, f"Movimiento contabilizado en el asiento N.° {asiento.numero}.")
+            return redirect("contabilidad:pendientes_contables")
+    return render(request, "contabilidad/caja_clasificar.html", {
+        "mov": mov, "opciones": opciones, "otras": otras,
+        "cuenta_medio": CuentaContable.objects.filter(codigo=CP.cuenta_del_medio(mov)).first(),
     })

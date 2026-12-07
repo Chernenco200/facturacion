@@ -13,8 +13,8 @@ Asiento de provisión (al cerrar el mes):
     DEBE   88101  Impuesto a la renta - RER
     HABER  40171  Impuesto a la renta por pagar
 
-Cuando pagas a SUNAT, registras un gasto/operación con un
-concepto cuya cuenta sea 40171 (renta) o 40111 (IGV).
+Pago a SUNAT (06/12/2026): en la misma pantalla, "Registrar pago" de cada
+impuesto rebaja la deuda:  DEBE 40111 / 40171   HABER caja o banco.
 """
 
 from decimal import Decimal, ROUND_HALF_UP
@@ -367,3 +367,65 @@ def liquidacion_mensual(periodo):
         "porcentaje_limite": porcentaje_limite,
         "cerca_del_limite": porcentaje_limite >= Decimal("80"),
     }
+
+
+
+# ============================================================
+# PAGOS A SUNAT (rebajan la deuda de IGV y de renta)
+# ============================================================
+
+IMPUESTOS = {
+    "IGV": {"origen": "PAGO_IGV", "cuenta": "40111", "nombre": "IGV"},
+    "RENTA": {"origen": "PAGO_RENTA", "cuenta": CUENTA_RENTA_POR_PAGAR, "nombre": "Impuesto a la renta"},
+}
+CUENTAS_PAGO = (("10401", "Yape / banco principal"), ("10402", "Cuenta del POS"), ("10101", "Caja"))
+
+
+def pagos_de(periodo, impuesto):
+    return list(
+        AsientoContable.objects.filter(origen=IMPUESTOS[impuesto]["origen"], origen_id=periodo.id)
+        .exclude(estado=AsientoContable.Estado.ANULADO)
+        .prefetch_related("detalles__cuenta").order_by("fecha", "numero")
+    )
+
+
+def _monto_pago(asiento):
+    return sum((d.debe for d in asiento.detalles.all()), CERO)
+
+
+def resumen_pagos(periodo, impuesto, a_pagar):
+    pagos = pagos_de(periodo, impuesto)
+    for p in pagos:
+        p.monto_pagado = _monto_pago(p)
+        p.cuenta_pago = next((d.cuenta for d in p.detalles.all() if d.haber), None)
+    pagado = sum((p.monto_pagado for p in pagos), CERO)
+    return {"pagos": pagos, "pagado": pagado, "pendiente": max(a_pagar - pagado, CERO)}
+
+
+def registrar_pago(periodo, impuesto, fecha, monto, cuenta_pago, referencia=""):
+    from . import asiento_simple
+
+    if impuesto not in IMPUESTOS:
+        raise ValidationError("Impuesto no válido.")
+    if cuenta_pago not in dict(CUENTAS_PAGO):
+        raise ValidationError("Elige de dónde salió el pago.")
+    datos = IMPUESTOS[impuesto]
+    glosa = f"Pago {datos['nombre']} {periodo.fecha_inicio:%m/%Y} a SUNAT"
+    if referencia:
+        glosa += f" - {referencia}"
+    return asiento_simple.crear(fecha, glosa, datos["cuenta"], cuenta_pago, monto,
+                                origen=datos["origen"], origen_id=periodo.id, referencia=referencia or "SUNAT")
+
+
+def anular_pago(asiento_id):
+    from . import asiento_simple
+
+    asiento = AsientoContable.objects.filter(
+        pk=asiento_id, origen__in=[d["origen"] for d in IMPUESTOS.values()]
+    ).exclude(estado=AsientoContable.Estado.ANULADO).first()
+    if not asiento:
+        raise ValidationError("Ese pago ya no existe.")
+    if asiento.periodo.estado == PeriodoContable.Estado.CERRADO:
+        raise ValidationError("El pago está en un período cerrado; no se puede anular.")
+    asiento_simple.anular(asiento)
+    return asiento

@@ -3850,6 +3850,8 @@ class GastoRecurrente(models.Model):
     class Tipo(models.TextChoices):
         FIJO = "FIJO", "Gasto fijo mensual"
         COMISION_TARJETA = "COMISION_TARJETA", "Comisión de cobros (% de lo cobrado por tarjeta, Yape empresa…)"
+        PUNTOS_IC = "PUNTOS_IC", "Pago de Puntos IC del mes (se calcula solo)"
+        BONO_VENTAS = "BONO_VENTAS", "Bono / comisiones de ventas del mes (se calcula solo)"
 
     nombre = models.CharField(max_length=120)
     tipo = models.CharField(max_length=20, choices=Tipo.choices, default=Tipo.FIJO)

@@ -601,3 +601,27 @@ class ResumenInventarioTests(InventarioConLectoraTests):
         self.assertRedirects(r, "/incentivos/", fetch_redirect_response=False)
         self.assertFalse(Tarea.objects.filter(pk=tarea.pk).exists())
         self.assertEqual(self.puntos(), Decimal("0.5"))  # los puntos del escaneo se mantienen
+
+
+class InventarioTiendaTests(InventarioConLectoraTests):
+    def test_resumen_de_toda_la_tienda_con_quien_escaneo(self):
+        from core import inventario as inv
+
+        TomaInventario = type(self.toma)
+        self.toma.estado = TomaInventario.Estado.EN_CONTEO
+        self.toma.save()
+        inv.registrar_lectura(self.toma, "5001", self.u, "Vitrina Marca")
+        inv.registrar_lectura(self.toma, "5002", self.u, "vitrina marca")
+        inv.registrar_lectura(self.toma, "5002", self.otro, "Solares")
+        inv.registrar_lectura(self.toma, "5001", self.otro, "Vitrina Marca")
+        r = inv.resumen_tienda(self.toma)
+        self.assertEqual([(z["zona"], z["total"]) for z in r["zonas"]], [("Solares", 1), ("Vitrina Marca", 3)])
+        self.assertEqual(r["zonas"][1]["escaneado_por"], "Karen (2), visita (1)")
+        self.assertEqual(r["zonas"][0]["escaneado_por"], "visita")
+        self.assertEqual(r["total"], 4)
+        jefe = User.objects.create_superuser("jefe_inv", password="x")
+        self.client.force_login(jefe)
+        with mock.patch("incentivos.middleware.dentro_de_horario", return_value=True):
+            resp = self.client.get("/incentivos/gerencia/", secure=True)
+        self.assertContains(resp, "Inventario en curso")
+        self.assertContains(resp, "Karen (2), visita (1)")

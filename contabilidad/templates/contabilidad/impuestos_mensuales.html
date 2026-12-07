@@ -157,6 +157,7 @@
                                 <span class="importe">S/ {{ liquidacion.igv_saldo_a_favor|floatformat:2 }}</span>
                             </div>
                         {% endif %}
+                        {% include "contabilidad/_pago_impuesto.html" with resumen=pagos.igv impuesto="IGV" %}
                     </div>
                 </div>
             </div>
@@ -209,6 +210,7 @@
                                 {% endif %}
                             {% endif %}
                         </div>
+                        {% include "contabilidad/_pago_impuesto.html" with resumen=pagos.renta impuesto="RENTA" %}
                     </div>
                 </div>
             </div>
@@ -247,9 +249,9 @@
 
         <div class="ayuda mt-4">
             No se consideran percepciones ni retenciones de IGV, ni detracciones.
-            Si las tienes, réstalas al declarar. Para registrar el pago a SUNAT, usa
-            “Registrar gasto / operación” con un concepto cuya cuenta sea 40111 (IGV)
-            o 40171 (renta). El saldo de la cuenta 40111 al cierre del mes es
+            Si las tienes, réstalas al declarar. Cada pago a SUNAT se registra con
+            “Registrar pago” en el cuadro del impuesto: rebaja la deuda (40111 o 40171)
+            contra la cuenta de donde salió el dinero. El saldo de la cuenta 40111 al cierre del mes es
             S/ {{ liquidacion.saldo_igv_cuenta|floatformat:2 }}.
         </div>
 

@@ -678,6 +678,53 @@ def resumen_por_zona(toma, usuario):
     }
 
 
+def resumen_tienda(toma):
+    """
+    Toda la tienda en la toma, por vitrina: monturas hoy y en total, y quién la
+    escaneó (con cuántas). Las vitrinas se agrupan sin distinguir mayúsculas.
+    """
+    from django.db.models import Count, Q
+
+    hoy = timezone.localdate()
+    filas = (
+        toma.lecturas.filter(anulada=False, producto__isnull=False)
+        .values("zona", "usuario__username", "usuario__first_name")
+        .annotate(total=Count("id"), hoy=Count("id", filter=Q(fecha_hora__date=hoy)))
+    )
+    nombres = {}
+    try:
+        from incentivos.models import Trabajador
+        nombres = {t.usuario.username: t.nombre_vendedor
+                   for t in Trabajador.objects.select_related("usuario") if t.nombre_vendedor}
+    except Exception:  # noqa: BLE001
+        pass
+    zonas = {}
+    for f in filas:
+        nombre_zona = (f["zona"] or "").strip() or "Sin vitrina"
+        z = zonas.setdefault(nombre_zona.lower(), {"zona": nombre_zona, "hoy": 0, "total": 0, "personas": {}})
+        z["hoy"] += f["hoy"]
+        z["total"] += f["total"]
+        quien = nombres.get(f["usuario__username"]) or f["usuario__first_name"] or f["usuario__username"] or "?"
+        z["personas"][quien] = z["personas"].get(quien, 0) + f["total"]
+    lista = list(zonas.values())
+    for z in lista:
+        z["escaneado_por"] = ", ".join(
+            f"{n} ({c})" if len(z["personas"]) > 1 else n
+            for n, c in sorted(z["personas"].items(), key=lambda x: -x[1]))
+    lista.sort(key=lambda z: (z["zona"] == "Sin vitrina", z["zona"].lower()))
+    personas = {}
+    for z in lista:
+        for n, c in z["personas"].items():
+            personas[n] = personas.get(n, 0) + c
+    return {
+        "toma": toma,
+        "zonas": lista,
+        "hoy": sum(z["hoy"] for z in lista),
+        "total": sum(z["total"] for z in lista),
+        "personas": sorted(personas.items(), key=lambda x: -x[1]),
+    }
+
+
 def zonas_de_la_toma(toma):
     """Vitrinas que ya se usaron en la toma (para sugerirlas al escribir)."""
     return sorted({z for z in toma.lecturas.exclude(zona="").values_list("zona", flat=True)}, key=str.lower)

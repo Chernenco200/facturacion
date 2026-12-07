@@ -1,0 +1,48 @@
+{% extends 'core/base.html' %}
+{% block title %}Clasificar movimiento de caja{% endblock %}
+{% block content %}
+<div class="container" style="max-width:720px">
+    <h2 class="mb-1">Clasificar {% if mov.tipo == "IN" %}ingreso{% else %}egreso{% endif %} de caja</h2>
+    <p class="text-muted">
+        {{ mov.caja.fecha|date:"d/m/Y" }} · {{ mov.get_medio_pago_display }} · <strong>S/ {{ mov.monto|floatformat:2 }}</strong>
+        · {{ mov.descripcion|default:"sin descripción" }}
+    </p>
+    {% if messages %}{% for m in messages %}
+        <div class="alert alert-{% if m.tags == 'error' %}danger{% else %}{{ m.tags }}{% endif %}">{{ m }}</div>
+    {% endfor %}{% endif %}
+
+    <form method="post" class="card"><div class="card-body">
+        {% csrf_token %}
+        <p class="mb-2">
+            {% if mov.tipo == "IN" %}
+                Entra a <strong>{{ cuenta_medio.codigo }} {{ cuenta_medio.nombre }}</strong> (Debe). ¿De dónde viene ese dinero?
+            {% else %}
+                Sale de <strong>{{ cuenta_medio.codigo }} {{ cuenta_medio.nombre }}</strong> (Haber). ¿A qué corresponde?
+            {% endif %}
+        </p>
+        {% for codigo, texto in opciones %}
+            <div class="form-check">
+                <input class="form-check-input" type="radio" name="cuenta" id="op{{ forloop.counter }}" value="{{ codigo }}" required>
+                <label class="form-check-label" for="op{{ forloop.counter }}">{{ texto }} <span class="text-muted small">({{ codigo }})</span></label>
+            </div>
+        {% endfor %}
+        <div class="form-check mb-2">
+            <input class="form-check-input" type="radio" name="cuenta" id="op-otra" value="otra">
+            <label class="form-check-label" for="op-otra">Otra cuenta:</label>
+        </div>
+        <label class="visually-hidden" for="otra_cuenta">Otra cuenta</label>
+        <select id="otra_cuenta" name="otra_cuenta" class="form-select mb-3"
+                onchange="document.getElementById('op-otra').checked = true">
+            <option value="">— elige —</option>
+            {% for c in otras %}<option value="{{ c.codigo }}">{{ c.codigo }} {{ c.nombre }}</option>{% endfor %}
+        </select>
+        <label for="glosa" class="form-label">Detalle (opcional)</label>
+        <input id="glosa" name="glosa" class="form-control mb-3" maxlength="200" value="{{ mov.descripcion|default:'' }}">
+        <div class="d-flex gap-2">
+            <button class="btn btn-primary">Registrar asiento</button>
+            <a class="btn btn-outline-secondary" href="{% url 'contabilidad:pendientes_contables' %}">Volver</a>
+        </div>
+        <p class="small text-muted mt-3 mb-0">Si es un gasto (compra de algo, servicio), vuelve y usa "Validar como gasto".</p>
+    </div></form>
+</div>
+{% endblock %}

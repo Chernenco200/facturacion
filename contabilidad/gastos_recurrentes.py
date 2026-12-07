@@ -28,7 +28,32 @@ def cobros_tarjeta(periodo, medios=("TARJETA",)):
             .aggregate(s=Sum("monto"))["s"] or Decimal("0"))
 
 
+def _incentivos(periodo, campo):
+    """Puntos IC (campo "pago") o bono de ventas ("bono_ventas") del mes: del cierre o estimado."""
+    from incentivos import services as S
+    from incentivos.models import CierreMensual
+
+    mes = periodo.fecha_inicio
+    cierres = list(CierreMensual.objects.filter(periodo=mes).select_related("usuario"))
+    if cierres:
+        filas = [(c.usuario.get_full_name() or c.usuario.username, getattr(c, campo)) for c in cierres]
+        origen = "cierre de Puntos IC"
+    elif campo == "pago":
+        filas = [(f["trabajador"].nombre_vendedor, f["pago"]) for f in (S.calcular_mes(t, mes) for t in S.trabajadores())]
+        origen = "estimado, el mes de Puntos IC aún no se cierra"
+    else:
+        filas = [(f["trabajador"].nombre_vendedor, f["total"]) for f in S.bono_ventas(mes)["filas"]]
+        origen = "estimado, el mes de Puntos IC aún no se cierra"
+    total = sum((Decimal(v or 0) for _, v in filas), Decimal("0")).quantize(Decimal("0.01"))
+    detalle = ", ".join(f"{n} S/ {Decimal(v or 0):,.2f}" for n, v in filas if v)
+    return total, f"{detalle or 'Sin montos'} ({origen})"
+
+
 def _monto(gasto, periodo):
+    if gasto.tipo == GastoRecurrente.Tipo.PUNTOS_IC:
+        return _incentivos(periodo, "pago")
+    if gasto.tipo == GastoRecurrente.Tipo.BONO_VENTAS:
+        return _incentivos(periodo, "bono_ventas")
     if gasto.tipo == GastoRecurrente.Tipo.COMISION_TARJETA:
         medios = [m.strip().upper() for m in (gasto.medios or "TARJETA").split(",") if m.strip()]
         base = cobros_tarjeta(periodo, medios)
@@ -43,8 +68,8 @@ def generar_propuestas(periodo):
         monto, detalle = _monto(g, periodo)
         p, creada = PropuestaGastoMensual.objects.get_or_create(
             gasto=g, periodo=periodo, defaults={"monto": monto, "detalle": detalle[:255]})
-        if not creada and p.estado == PropuestaGastoMensual.Estado.PENDIENTE and g.tipo == GastoRecurrente.Tipo.COMISION_TARJETA:
-            if p.monto != monto:
+        if not creada and p.estado == PropuestaGastoMensual.Estado.PENDIENTE and g.tipo != GastoRecurrente.Tipo.FIJO:
+            if p.monto != monto or p.detalle != detalle[:255]:
                 p.monto, p.detalle = monto, detalle[:255]
                 p.save(update_fields=["monto", "detalle"])
 

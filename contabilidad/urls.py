@@ -8,6 +8,8 @@ app_name = "contabilidad"
 
 urlpatterns = [
 
+    path("caja/<int:movimiento_id>/clasificar/", views.caja_clasificar, name="caja_clasificar"),
+
     path("asiento-apertura/", views.asiento_apertura, name="asiento_apertura"),
 
     path(

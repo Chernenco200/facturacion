@@ -654,6 +654,8 @@ class MovimientoCaja(models.Model):
     estado_contable = models.CharField(max_length=15, choices=ESTADO_CONTABLE_CHOICES, default="PENDIENTE")
     operacion_contable = models.ForeignKey("contabilidad.OperacionContable", null=True, blank=True,
                                            on_delete=models.SET_NULL, related_name="movimientos_caja")
+    asiento_contable = models.ForeignKey("contabilidad.AsientoContable", null=True, blank=True,
+                                         on_delete=models.SET_NULL, related_name="movimientos_caja")
     nota_contable = models.CharField(max_length=255, blank=True, default="")
 
     class Meta:
