@@ -65,6 +65,7 @@ def tomas_lista(request):
         "activa": inv.toma_activa(),
         "puede_gestionar": _rol(request) in GESTIONAN,
         "puede_ser_inicial": inv.puede_ser_inicial(),
+        "sin_codigo": len(inv.ventas_montura_sin_codigo()),
     })
 
 
@@ -202,6 +203,7 @@ def toma_avance(request, toma_id):
         "res": inv.resumen(filas),
         "no_reconocidos": inv.no_reconocidos(toma),
         "compras": inv.compras_durante_conteo(toma),
+        "sin_codigo": len(inv.ventas_montura_sin_codigo()),
     })
 
 
@@ -536,3 +538,27 @@ def costos_monturas(request):
         "total": total, "con_costo": con_costo, "sin_costo": total - con_costo, "resultado": resultado,
         "toma_abierta": inv.toma_activa(),
     })
+
+
+
+@role_required(*GESTIONAN)
+def ventas_sin_codigo(request):
+    """Monturas vendidas escribiendo la descripción a mano: se vinculan a su código."""
+    from core.models import DetalleTicketVenta
+
+    if request.method == "POST":
+        detalle = get_object_or_404(DetalleTicketVenta, pk=request.POST.get("detalle"), producto__isnull=True)
+        cod = (request.POST.get("cod") or "").strip()
+        producto = Producto.objects.filter(cod=cod).first()
+        if not producto:
+            messages.error(request, f"No existe el código {cod}.")
+        else:
+            try:
+                inv.vincular_venta(detalle, producto)
+                messages.success(request, f"Ticket {detalle.ticket_numero.numero}: vinculado a {producto.cod}. "
+                                          f"Stock actual: {Producto.objects.get(pk=producto.pk).stock}.")
+            except ValidationError as exc:
+                _error(request, exc)
+        return redirect("ventas_sin_codigo")
+    filas = [{"d": d, "sugerencias": inv.sugerencias_montura(d.descripcion)} for d in inv.ventas_montura_sin_codigo()]
+    return render(request, "core/inventario/ventas_sin_codigo.html", {"filas": filas})

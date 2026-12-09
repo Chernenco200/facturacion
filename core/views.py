@@ -1197,6 +1197,14 @@ def guardar_ticket(request):
                     .first()
                 )
 
+            # Montura escrita a mano: si el código de modelo de la
+            # descripción ("ML2099-01") es de una sola montura con
+            # stock, se vincula para que el stock baje (09/12/2026).
+            if not producto and descripcion and "MONTURA" in descripcion.upper():
+                from core.inventario import buscar_montura_por_descripcion
+
+                producto = buscar_montura_por_descripcion(descripcion)
+
             # -----------------------------------------------
             # CREAR DETALLE DEL TICKET
             # -----------------------------------------------

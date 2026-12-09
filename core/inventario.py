@@ -706,8 +706,22 @@ def resumen_tienda(toma):
         z["total"] += f["total"]
         quien = nombres.get(f["usuario__username"]) or f["usuario__first_name"] or f["usuario__username"] or "?"
         z["personas"][quien] = z["personas"].get(quien, 0) + f["total"]
+    # Monturas escaneadas y vendidas después: siguen contadas (el sistema las
+    # descuenta al cerrar), pero ya no están en la vitrina.
+    primeras, zona_de = {}, {}
+    for l in (toma.lecturas.filter(anulada=False, producto__isnull=False)
+              .order_by("fecha_hora").values("producto_id", "fecha_hora", "zona")):
+        if l["producto_id"] not in primeras:
+            primeras[l["producto_id"]] = l["fecha_hora"]
+            zona_de[l["producto_id"]] = ((l["zona"] or "").strip() or "Sin vitrina").lower()
+    for pid, n in _ventas_tras_lectura(toma, primeras, timezone.now()).items():
+        z = zonas.get(zona_de.get(pid))
+        if z is not None:
+            z["vendidas"] = z.get("vendidas", 0) + n
     lista = list(zonas.values())
     for z in lista:
+        z.setdefault("vendidas", 0)
+        z["en_vitrina"] = z["total"] - z["vendidas"]
         z["escaneado_por"] = ", ".join(
             f"{n} ({c})" if len(z["personas"]) > 1 else n
             for n, c in sorted(z["personas"].items(), key=lambda x: -x[1]))
@@ -721,6 +735,7 @@ def resumen_tienda(toma):
         "zonas": lista,
         "hoy": sum(z["hoy"] for z in lista),
         "total": sum(z["total"] for z in lista),
+        "vendidas": sum(z["vendidas"] for z in lista),
         "personas": sorted(personas.items(), key=lambda x: -x[1]),
     }
 
@@ -728,3 +743,73 @@ def resumen_tienda(toma):
 def zonas_de_la_toma(toma):
     """Vitrinas que ya se usaron en la toma (para sugerirlas al escribir)."""
     return sorted({z for z in toma.lecturas.exclude(zona="").values_list("zona", flat=True)}, key=str.lower)
+
+
+
+# ============================================================
+# VENTAS DE MONTURAS SIN CÓDIGO (09/12/2026)
+# ============================================================
+# Si en la venta se escribe la montura a mano ("MONTURA DE ACETATO LORELEY
+# ML2099-01") en lugar de elegirla por su código, la línea queda sin producto
+# y el stock no baja. Aquí se listan para vincularlas.
+
+import re as _re
+
+_PALABRAS_MONTURA = ("montura", "lente de sol", "lentes de sol", "solar")
+
+
+def _modelos(texto):
+    """Códigos de modelo dentro de una descripción: 'ML2099-01', 'S-INK127', 'FCKIDS-008'."""
+    return {t for t in _re.findall(r"[A-Za-z0-9][A-Za-z0-9\-/]{3,}", (texto or "").upper())
+            if _re.search(r"\d", t) and _re.search(r"[A-Z]", t)}
+
+
+def buscar_montura_por_descripcion(descripcion, solo_con_stock=True):
+    """El producto cuyo código de modelo aparece en la descripción, si es uno solo."""
+    modelos = _modelos(descripcion)
+    if not modelos:
+        return None
+    qs = Producto.objects.filter(tipo__in=TIPOS_MONTURA)
+    if solo_con_stock:
+        qs = qs.filter(stock__gt=0)
+    candidatos = set()
+    for m in modelos:
+        ids = list(qs.filter(descripcion__icontains=m).values_list("id", flat=True)[:3])
+        if len(ids) == 1:
+            candidatos.add(ids[0])
+    if len(candidatos) == 1:
+        return Producto.objects.get(pk=candidatos.pop())
+    return None
+
+
+def sugerencias_montura(descripcion, limite=5):
+    modelos = _modelos(descripcion)
+    qs = Producto.objects.filter(tipo__in=TIPOS_MONTURA)
+    encontrados = []
+    for m in modelos:
+        for p in qs.filter(descripcion__icontains=m).order_by("-stock")[:limite]:
+            if p not in encontrados:
+                encontrados.append(p)
+    return encontrados[:limite]
+
+
+def ventas_montura_sin_codigo(desde=None):
+    from .kardex import inicio_inventario
+
+    desde = desde or inicio_inventario()
+    q = _re.compile("|".join(_PALABRAS_MONTURA), _re.I)
+    qs = (DetalleTicketVenta.objects.filter(producto__isnull=True)
+          .select_related("ticket_numero").order_by("-ticket_numero__fecha_emision", "-id"))
+    if desde:
+        qs = qs.filter(ticket_numero__fecha_emision__gte=desde)
+    return [d for d in qs if q.search(d.descripcion or "")]
+
+
+@transaction.atomic
+def vincular_venta(detalle, producto):
+    if detalle.producto_id:
+        raise ValidationError("Esa línea ya tiene una montura vinculada.")
+    detalle.producto = producto
+    detalle.save(update_fields=["producto"])
+    recalcular_kardex_producto(producto)
+    return detalle

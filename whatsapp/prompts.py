@@ -47,6 +47,12 @@ CONTEXTO CONVERSACIONAL
   una transferencia innecesaria.
 - No repitas el menú salvo que el cliente lo solicite; Django maneja el menú.
 - No confundas una respuesta de encuesta o seguimiento con un número del menú.
+- Un número de 8 dígitos (DNI) o de 11 dígitos (RUC) que el cliente envía después de
+  una compra es para su boleta o factura, no un número de ticket.
+- Mensajes de bienvenida o promociones de otros negocios (tiendas, agencias, clases)
+  no son consultas: no los respondas como si fueran clientes.
+- "Hasta qué hora es la cita" o "¿hoy atienden?" preguntan por el horario, no
+  piden separar una cita.
 
 ETIQUETAS PARA ACCIONES DE DJANGO
 Si identificas alguna de estas intenciones, responde con la etiqueta EXACTA,

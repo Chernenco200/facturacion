@@ -1,0 +1,45 @@
+{% extends 'core/base.html' %}
+{% block title %}Monturas vendidas sin código{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+  <h3 class="mb-0">Monturas vendidas sin código</h3>
+  <a class="btn btn-sm btn-outline-secondary" href="{% url 'tomas_lista' %}">Volver a Inventario</a>
+</div>
+{% include 'core/inventario/_mensajes.html' %}
+<p class="text-muted">
+  En estas ventas la montura se escribió a mano en lugar de elegirla por su código, así que su stock no bajó.
+  Escribe el código de la montura que se vendió y pulsa Vincular: el stock y el kardex se corrigen al momento.
+  Desde ahora, si la descripción trae el modelo (por ejemplo ML2099-01) y es de una sola montura, la venta se vincula sola.
+</p>
+<div class="table-responsive">
+<table class="table table-sm align-middle">
+  <thead class="table-light"><tr><th>Ticket</th><th>Fecha</th><th>Vendedor</th><th>Lo que se escribió</th><th class="text-end">Precio</th><th>Código de la montura</th></tr></thead>
+  <tbody>
+  {% for f in filas %}
+    <tr>
+      <td>{{ f.d.ticket_numero.numero }}</td>
+      <td>{{ f.d.ticket_numero.fecha_emision|date:"d/m/Y" }}</td>
+      <td>{{ f.d.ticket_numero.vendedor }}</td>
+      <td>{{ f.d.descripcion }}</td>
+      <td class="text-end">S/ {{ f.d.precio|floatformat:2 }}</td>
+      <td>
+        <form method="post" class="d-flex gap-1">
+          {% csrf_token %}
+          <input type="hidden" name="detalle" value="{{ f.d.pk }}">
+          <label class="visually-hidden" for="cod{{ f.d.pk }}">Código</label>
+          <input id="cod{{ f.d.pk }}" name="cod" class="form-control form-control-sm" style="max-width:140px"
+                 list="sug{{ f.d.pk }}" placeholder="Código" required
+                 {% if f.sugerencias|length == 1 %}value="{{ f.sugerencias.0.cod }}"{% endif %}>
+          <datalist id="sug{{ f.d.pk }}">{% for p in f.sugerencias %}<option value="{{ p.cod }}">{{ p.descripcion }} (stock {{ p.stock }})</option>{% endfor %}</datalist>
+          <button class="btn btn-sm btn-primary">Vincular</button>
+        </form>
+        {% if f.sugerencias %}<div class="small text-muted mt-1">Sugerencia: {% for p in f.sugerencias %}{{ p.cod }} {{ p.descripcion }}{% if not forloop.last %} · {% endif %}{% endfor %}</div>{% endif %}
+      </td>
+    </tr>
+  {% empty %}
+    <tr><td colspan="6" class="text-muted">No hay ventas de monturas sin código. 👍</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}

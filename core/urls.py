@@ -86,6 +86,7 @@ urlpatterns = [
     path("inventario/nueva/", views_inventario.toma_nueva, name="toma_nueva"),
     path("inventario/faltantes-recurrentes/", views_inventario.faltantes_recurrentes, name="faltantes_recurrentes"),
     path("inventario/costos/", views_inventario.costos_monturas, name="costos_monturas"),
+    path("inventario/ventas-sin-codigo/", views_inventario.ventas_sin_codigo, name="ventas_sin_codigo"),
     path("inventario/<int:toma_id>/escanear/", views_inventario.toma_escanear, name="toma_escanear"),
     path("inventario/<int:toma_id>/lectura/", views_inventario.api_toma_lectura, name="api_toma_lectura"),
     path("inventario/<int:toma_id>/deshacer/", views_inventario.api_toma_deshacer, name="api_toma_deshacer"),

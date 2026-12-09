@@ -59,8 +59,12 @@ def contexto_cliente(numero):
             for o in ordenes:
                 t = o.ticket
                 entrega = " ".join(filter(None, [t.fecha_entrega, t.hora_entrega])) or "sin fecha registrada"
+                from .reglas import entrega_vencida
+
+                aviso = (" · LA HORA PROMETIDA YA PASÓ (no la repitas: devuelve [ASESOR])"
+                         if o.estado != "LISTO" and entrega_vencida(t) else "")
                 lineas.append(
-                    f"- Ticket {t.numero}: {o.estado_publico()} · entrega prometida: {entrega}"
+                    f"- Ticket {t.numero}: {o.estado_publico()} · entrega prometida: {entrega}{aviso}"
                 )
         else:
             lineas.append("No tiene pedidos pendientes de entrega.")
@@ -68,6 +72,27 @@ def contexto_cliente(numero):
     except Exception as error:  # el bot sigue funcionando sin este contexto
         print("CONTEXTO CLIENTE NO DISPONIBLE:", error)
         return "Datos del cliente no disponibles en este momento."
+
+
+DESCRIPCION_AVISOS = {
+    "COMPRA": "el AVISO DE COMPRA (con el número de ticket). Sus lentes AÚN NO están listos.",
+    "LISTO": "el AVISO DE LENTES LISTOS para recoger.",
+    "ENCUESTA": "la ENCUESTA preguntando si todo va bien con sus lentes nuevos.",
+    "REACTIVACION": "una INVITACIÓN a revisar su medida o renovar sus lentes.",
+    "CONTROL": "un RECORDATORIO de control a los 6 meses.",
+}
+
+
+def contexto_ultimo_aviso(numero):
+    from .reglas import tipo_de_mensaje, ultimo_saliente
+
+    ultimo = ultimo_saliente(numero, _variantes(numero))
+    if not ultimo or timezone.now() - ultimo.creado > timedelta(days=7):
+        return ""
+    tipo = tipo_de_mensaje(ultimo.mensaje)
+    if tipo in DESCRIPCION_AVISOS:
+        return f"Último mensaje automático de Óptica IC a este cliente: {DESCRIPCION_AVISOS[tipo]}"
+    return ""
 
 
 def contexto_horario():
@@ -131,7 +156,8 @@ def responder_con_openai(numero, texto_actual):
                 "CONTEXTO DE LA CONVERSACIÓN\n"
                 f"Modo actual: {contexto_modo}\n"
                 f"Estado actual: {contexto_estado}\n"
-                f"{contexto_horario()}\n\n"
+                f"{contexto_horario()}\n"
+                f"{contexto_ultimo_aviso(numero)}\n\n"
 
                 "DATOS DEL CLIENTE QUE ESCRIBE (por su número de celular):\n"
                 f"{contexto_cliente(numero)}\n\n"
@@ -180,6 +206,14 @@ def responder_con_openai(numero, texto_actual):
 
                 "12. Puedes llamar al cliente por su primer nombre "
                 "registrado, sin abusar.\n"
+                "13. Solo agradece que 'todo va bien con tus lentes' si el "
+                "último mensaje automático fue la ENCUESTA. Si fue el aviso "
+                "de compra, sus lentes aún no están listos.\n"
+                "14. Si en DATOS DEL CLIENTE dice que la hora prometida ya "
+                "pasó, devuelve únicamente [ASESOR].\n"
+                "15. Si el cliente da las gracias, se despide o responde con "
+                "un emoji a una cortesía tuya, no hace falta seguir la "
+                "conversación: responde muy breve o nada más que '😊'.\n"
             ),
         },
     ]

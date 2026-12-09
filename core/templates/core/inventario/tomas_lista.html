@@ -2,6 +2,14 @@
 {% load tz %}
 {% block title %}Toma de inventario | Óptica IC{% endblock %}
 {% block content %}
+{% if sin_codigo %}
+  <div class="alert alert-warning">
+    <strong>{{ sin_codigo }} venta{{ sin_codigo|pluralize }} de montura sin código:</strong>
+    se escribieron a mano en el ticket y su stock no bajó.
+    <a href="{% url 'ventas_sin_codigo' %}">Vincúlalas a su código</a> antes de cerrar la toma.
+  </div>
+{% endif %}
+
 {% timezone "America/Lima" %}
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
   <h2 class="mb-0">📋 Toma de inventario de monturas</h2>

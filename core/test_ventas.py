@@ -178,3 +178,25 @@ class VentaDuplicadaTests(TestCase):
     def test_sin_hora_de_entrega_se_permite(self, _):
         r = self.enviar(self.datos(hora_entrega="", fecha_entrega=""))
         self.assertEqual(r.status_code, 200)
+
+
+
+@override_settings(SECURE_SSL_REDIRECT=False)
+@patch("core.views.enviar_agradecimiento_ticket", return_value=True)
+class MonturaEscritaAManoTests(TestCase):
+    """09/12/2026: la montura escrita a mano con su modelo se vincula sola a su código."""
+
+    setUp = VentaDuplicadaTests.setUp
+    datos = VentaDuplicadaTests.datos
+    enviar = VentaDuplicadaTests.enviar
+
+    def test_montura_con_modelo_se_vincula(self, _):
+        from core.models import DetalleTicketVenta, Producto
+
+        p = Producto.objects.create(cod="20001662", tipo="Monturas oftálmicas",
+                                    descripcion="MONTURA LORELEY ML2099-01", stock=1)
+        d = self.datos(detalles=[{"cod": "", "descripcion": "MONTURA DE ACETATO LORELEY ML2099-01",
+                                  "cantidad": 1, "precio": 100},
+                                 {"cod": "", "descripcion": "LUNAS Y", "cantidad": 1, "precio": 80}])
+        self.assertEqual(self.enviar(d).status_code, 200)
+        self.assertEqual(DetalleTicketVenta.objects.get(descripcion__startswith="MONTURA DE").producto, p)

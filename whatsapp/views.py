@@ -33,7 +33,7 @@ FACEBOOK_VERIFY_TOKEN = "optica_ic_facebook_2026"
 
 def enviar_menu_principal(numero):
     mensaje = (
-        "Hola, soy el asistende virtual de Óptica IC 👓\n\n"
+        "Hola, soy el asistente virtual de Óptica IC 👓\n\n"
         "¿En qué puedo ayudarte?\n\n"
         "1️⃣ Horario de atención\n"
         "2️⃣ Estado de mi ticket\n"
@@ -52,6 +52,71 @@ def enviar_menu_principal(numero):
 HUMANO_CADUCA = timedelta(hours=12)
 AVISO_FUERA_HORARIO = "Gracias por escribirnos. En este momento la tienda está cerrada."
 PEDIDO_CALIFICACION = "Por favor responde con un número del 1 al 5"
+
+
+PIDE_TICKET = ("Claro 😊 Para revisar el estado de tus lentes, por favor escribe el número de tu ticket.\n\n"
+               "Lo encuentras en tu mensaje de compra. Ejemplo: 002650")
+
+
+def _avisar(numero, asunto, texto_cliente, detalle=""):
+    try:
+        avisar_asesor(f"🔔 {asunto}\n\nCliente WhatsApp: {numero}\nMensaje recibido: {texto_cliente}\n"
+                      + (f"\n{detalle}\n" if detalle else "") + "\nRevisar la bandeja de Óptica IC.")
+    except Exception as error:  # noqa: BLE001
+        print("ERROR AVISANDO AL ASESOR:", error)
+
+
+def responder_estado(numero, conversacion, texto_cliente=""):
+    """
+    Si el celular es de un cliente con pedidos en curso, le responde el estado
+    de cada uno sin pedirle el ticket. Si no, le pide el número de ticket.
+    """
+    from .reglas import pedidos_del_celular, texto_estado_orden
+
+    ordenes = pedidos_del_celular(numero)
+    if not ordenes:
+        conversacion.estado = "ESPERANDO_TICKET"
+        conversacion.save(update_fields=["estado"])
+        enviar_whatsapp_texto_y_guardar(numero, PIDE_TICKET)
+        return False
+    bloques, vencida = [], False
+    for orden in ordenes:
+        texto, v = texto_estado_orden(orden)
+        bloques.append(texto)
+        vencida = vencida or v
+    enviar_whatsapp_texto_y_guardar(numero, "\n\n".join(bloques) + "\n\nÓptica IC\nInnovación y Calidad")
+    if vencida:
+        _avisar(numero, "PEDIDO CON ENTREGA VENCIDA: EL CLIENTE PREGUNTA", texto_cliente,
+                "Confírmale la nueva hora de entrega.")
+        conversacion.modo = "HUMANO"
+        conversacion.estado = "ASESOR"
+        conversacion.save()
+    else:
+        conversacion.estado = "FINALIZADO"
+        conversacion.save(update_fields=["estado"])
+    return True
+
+
+def responder_documento(numero, conversacion, tipo, documento, texto_cliente):
+    """DNI/RUC/CE para la boleta o factura: se agradece, se guarda y se avisa al asesor."""
+    from .reglas import respuesta_documento
+
+    guardado = ""
+    try:
+        n = normalizar_numero(numero)
+        nueve = n[2:] if n.startswith("51") else n
+        cliente = Cliente.objects.filter(telefono__in=[nueve, n, "+" + n]).first()
+        if cliente and not (cliente.DNI or "").strip() and tipo in ("DNI", "CE"):
+            cliente.DNI = documento
+            cliente.save(update_fields=["DNI"])
+            guardado = f" Se guardó en el cliente {cliente.nombre}."
+    except Exception as error:  # noqa: BLE001
+        print("NO SE GUARDÓ EL DOCUMENTO:", error)
+    enviar_whatsapp_texto_y_guardar(numero, respuesta_documento(tipo, documento))
+    _avisar(numero, f"CLIENTE ENVÍA SU {tipo} PARA EL COMPROBANTE", texto_cliente,
+            f"Envíale su {'factura' if tipo == 'RUC' else 'boleta'} electrónica.{guardado}")
+    conversacion.estado = "FINALIZADO"
+    conversacion.save(update_fields=["estado"])
 
 
 def extraer_calificacion(texto):
@@ -103,6 +168,13 @@ def responder_mensaje(numero, texto):
             "estado": "INICIO",
         }
     )
+
+    # Respuestas automáticas de otros negocios: no se contestan.
+    from . import reglas
+
+    if reglas.es_autorespuesta_externa(texto_original):
+        print("AUTORRESPUESTA DE OTRO NEGOCIO: no se responde.", numero)
+        return
 
     # ==========================================================
     # 2. FUNCIÓN INTERNA PARA AVISAR AL ASESOR
@@ -430,6 +502,11 @@ def responder_mensaje(numero, texto):
     # 11. RECEPCIÓN DE DATOS PARA CITA
     # ==========================================================
 
+    if conversacion.estado == "ESPERANDO_DATOS_CITA" and not reglas.parecen_datos_de_cita(texto_original):
+        # Es otra pregunta (p. ej. un precio): se atiende normalmente.
+        conversacion.estado = "INICIO"
+        conversacion.save(update_fields=["estado"])
+
     if conversacion.estado == "ESPERANDO_DATOS_CITA":
 
         CitaWhatsApp.objects.create(
@@ -452,12 +529,20 @@ def responder_mensaje(numero, texto):
     # 12. CLIENTE ESTABA CONSULTANDO SU TICKET
     # ==========================================================
 
+    documento = reglas.documento_identidad(texto_original)
+    if documento and conversacion.estado in ("INICIO", "FINALIZADO", "ESPERANDO_TICKET"):
+        responder_documento(numero, conversacion, documento[0], documento[1], texto_original)
+        return
+
     if conversacion.estado == "ESPERANDO_TICKET":
 
         encontrado = consultar_estado_ticket(
             numero,
             texto_original
         )
+        conversacion.refresh_from_db()
+        if conversacion.modo == "HUMANO":
+            return
 
         conversacion.estado = (
             "FINALIZADO" if encontrado else "ESPERANDO_TICKET"
@@ -485,41 +570,48 @@ def responder_mensaje(numero, texto):
         return
 
     # ==========================================================
-    # 14. AGRADECIMIENTO
+    # 14. ACUSES ("gracias", "👍", "ok"): según lo último que se le envió
     # ==========================================================
 
-    if texto in [
-        "gracias",
-        "muchas gracias",
-        "ok gracias",
-        "listo gracias",
-        "perfecto gracias",
-    ]:
+    if reglas.es_acuse(texto_original):
+        ultimo = reglas.ultimo_saliente(numero, [numero, numero[2:] if numero.startswith("51") else numero])
+        tipo = None
+        if ultimo and timezone.now() - ultimo.creado < timedelta(days=7):
+            tipo = reglas.tipo_de_mensaje(ultimo.mensaje)
+        if tipo == "CORTESIA" and timezone.now() - ultimo.creado < timedelta(hours=12):
+            print("Acuse a una cortesía: no se responde para no alargar la conversación.")
+            return
+        if tipo in ("COMPRA", "LISTO", "ENCUESTA", "REACTIVACION", "CONTROL") or not reglas.es_solo_afirmacion(texto_original):
+            conversacion.estado = "FINALIZADO"
+            conversacion.save(update_fields=["estado"])
+            enviar_whatsapp_texto_y_guardar(numero, reglas.respuesta_a_acuse(tipo, reglas.horario_hoy()))
+            return
+        # "sí" / "ok" a otra cosa: lo interpreta la IA con el historial.
 
-        conversacion.estado = "FINALIZADO"
+    # ==========================================================
+    # 14.1 NÚMERO DE TICKET SUELTO ("002637")
+    # ==========================================================
+
+    n_ticket = reglas.numero_ticket_suelto(texto_original)
+    if n_ticket:
+        encontrado = consultar_estado_ticket(numero, str(n_ticket))
+        conversacion.refresh_from_db()
+        if conversacion.modo == "HUMANO":
+            return
+        conversacion.estado = "FINALIZADO" if encontrado else "ESPERANDO_TICKET"
         conversacion.save(update_fields=["estado"])
-
-        enviar_whatsapp_texto_y_guardar(
-            numero,
-            "¡Con gusto! 😊 Estamos para ayudarte."
-        )
         return
 
     # ==========================================================
     # 15. HORARIO
     # ==========================================================
 
-    if texto in ["1", "1️⃣"] or "horario" in texto:
+    if texto in ["1", "1️⃣"] or reglas.pregunta_horario(texto_original):
 
         conversacion.estado = "FINALIZADO"
         conversacion.save(update_fields=["estado"])
 
-        enviar_whatsapp_texto_y_guardar(
-            numero,
-            "Nuestro horario de atención es:\n\n"
-            "Lunes a sábado: 9:00 a.m. a 7:45 p.m.\n"
-            "Domingos y feriados: 10:30 a.m. a 6:00 p.m."
-        )
+        enviar_whatsapp_texto_y_guardar(numero, reglas.mensaje_horario())
         return
 
     # ==========================================================
@@ -536,6 +628,9 @@ def responder_mensaje(numero, texto):
                 numero,
                 partes[1].strip()
             )
+            conversacion.refresh_from_db()
+            if conversacion.modo == "HUMANO":
+                return
 
             conversacion.estado = (
                 "FINALIZADO" if encontrado else "ESPERANDO_TICKET"
@@ -549,7 +644,7 @@ def responder_mensaje(numero, texto):
         enviar_whatsapp_texto_y_guardar(
             numero,
             "Por favor escribe el número de tu ticket.\n\n"
-            "Ejemplo: 000123"
+            "Ejemplo: 002650"
         )
         return
 
@@ -563,14 +658,7 @@ def responder_mensaje(numero, texto):
         or "ticket" in texto
     ):
 
-        conversacion.estado = "ESPERANDO_TICKET"
-        conversacion.save(update_fields=["estado"])
-
-        enviar_whatsapp_texto_y_guardar(
-            numero,
-            "Por favor escribe el número de tu ticket.\n\n"
-            "Ejemplo: 000123"
-        )
+        responder_estado(numero, conversacion, texto_original)
         return
 
     # ==========================================================
@@ -601,7 +689,7 @@ def responder_mensaje(numero, texto):
     # 19. SACAR CITA
     # ==========================================================
 
-    if texto in ["4", "4️⃣"] or "cita" in texto:
+    if texto in ["4", "4️⃣"] or ("cita" in texto and not reglas.pregunta_horario(texto_original)):
 
         conversacion.estado = "ESPERANDO_DATOS_CITA"
         conversacion.save(update_fields=["estado"])
@@ -724,15 +812,7 @@ def responder_mensaje(numero, texto):
 
     if "[INTENCION:ESTADO_TICKET]" in respuesta_mayuscula:
 
-        conversacion.estado = "ESPERANDO_TICKET"
-        conversacion.save(update_fields=["estado"])
-
-        enviar_whatsapp_texto_y_guardar(
-            numero,
-            "Claro 😊 Para revisar el estado de tus lentes, "
-            "por favor escribe el número de tu ticket.\n\n"
-            "Ejemplo: 000123"
-        )
+        responder_estado(numero, conversacion, texto_original)
         return
 
     # ==========================================================
@@ -744,12 +824,7 @@ def responder_mensaje(numero, texto):
         conversacion.estado = "FINALIZADO"
         conversacion.save(update_fields=["estado"])
 
-        enviar_whatsapp_texto_y_guardar(
-            numero,
-            "Nuestro horario de atención es:\n\n"
-            "Lunes a sábado: 9:00 a.m. a 7:45 p.m.\n"
-            "Domingos y feriados: 10:30 a.m. a 6:00 p.m."
-        )
+        enviar_whatsapp_texto_y_guardar(numero, reglas.mensaje_horario())
         return
 
     # ==========================================================
@@ -1351,26 +1426,36 @@ def webhook_facebook(request):
 
 
 def consultar_estado_ticket(numero, texto_ticket):
+    from .reglas import texto_estado_orden
+
     numero_ticket = texto_ticket.strip().upper()
-    numero_ticket = numero_ticket.replace("TICKET", "").strip()
+    numero_ticket = numero_ticket.replace("TICKET", "").replace("N°", "").replace("#", "").strip()
     numero_ticket = numero_ticket.lstrip("0")
 
-    if not numero_ticket:
+    if not numero_ticket or numero_ticket == "123":
         enviar_whatsapp_texto_y_guardar(
             numero,
-            "Por favor escribe el número de ticket.\n\n"
-            "Ejemplo: 000123"
+            "Por favor escribe el número de tu ticket (lo encuentras en tu mensaje de compra).\n\n"
+            "Ejemplo: 002650"
         )
-        return
+        return False
 
-    try:
-        ticket = TicketVenta.objects.get(numero=numero_ticket)
-    except TicketVenta.DoesNotExist:
+    if not numero_ticket.isdigit():
         enviar_whatsapp_texto_y_guardar(
             numero,
             "No encontramos ese número de ticket.\n\n"
             "Verifica el número e intenta nuevamente.\n\n"
-            "Ejemplo: 000123"
+            "Ejemplo: 002650"
+        )
+        return False
+
+    ticket = TicketVenta.objects.filter(numero=int(numero_ticket)).first()
+    if not ticket:
+        enviar_whatsapp_texto_y_guardar(
+            numero,
+            "No encontramos ese número de ticket.\n\n"
+            "Verifica el número e intenta nuevamente.\n\n"
+            "Ejemplo: 002650"
         )
         return False
 
@@ -1381,48 +1466,18 @@ def consultar_estado_ticket(numero, texto_ticket):
             numero,
             f"Encontramos tu ticket N° {ticket.numero}, pero aún no tiene orden de trabajo registrada."
         )
-        return
+        return True
 
-    estados = {
-        "LAB_PEDIDO": "🏭 Pedido enviado a laboratorio",
-        "LAB_EN_PROCESO": "🔬 En proceso de fabricación",
-        "BISELADO": "🔧 En taller de biselado",
-        "UV": "🔍 En control de calidad",
-        "LISTO": "✅ Listo para recoger",
-        "ENTREGADO": "📦 Entregado",
-    }
+    texto, vencida = texto_estado_orden(orden)
+    if orden.estado == "ENTREGADO":
+        texto += "\nEste pedido ya fue entregado. Gracias por confiar en Óptica IC 😊"
+    enviar_whatsapp_texto_y_guardar(numero, texto + "\n\nÓptica IC\nInnovación y Calidad")
 
-    estado_codigo = orden.estado
-    estado_texto = estados.get(estado_codigo, f"📌 {orden.get_estado_display()}")
-
-    mensaje = (
-        f"Ticket N° {ticket.numero}\n\n"
-        f"Estado actual:\n"
-        f"{estado_texto}\n\n"
-    )
-
-    if estado_codigo == "LISTO":
-        mensaje += (
-            "Tus lentes ya están listos. Puedes acercarte a recogerlos 😊\n\n"
-        )
-
-    elif estado_codigo == "ENTREGADO":
-        mensaje += (
-            "Este pedido ya fue entregado. Gracias por confiar en Óptica IC 😊\n\n"
-        )
-
-    else:
-        mensaje += (
-            "Seguimos trabajando en tu pedido. Te avisaremos cuando esté listo.\n\n"
-        )
-
-    mensaje += (
-        "Óptica IC\n"
-        "Innovación y Calidad"
-    )
-
-    enviar_whatsapp_texto_y_guardar(numero, mensaje)
-    
+    if vencida:
+        _avisar(numero, "PEDIDO CON ENTREGA VENCIDA: EL CLIENTE PREGUNTA", texto_ticket,
+                f"Ticket {ticket.numero}. Confírmale la nueva hora de entrega.")
+        ConversacionWhatsApp.objects.filter(numero=numero).update(modo="HUMANO", estado="ASESOR",
+                                                                 estado_desde=timezone.now())
     return True
 
 
@@ -1554,6 +1609,14 @@ def chat_whatsapp(request, conversacion_id):
     # ========================================================
 
     if request.method == "POST":
+
+        # Si alguien del equipo responde, el bot deja de contestar en esta
+        # conversación (antes seguía respondiendo encima del asesor). Vuelve
+        # solo después de HUMANO_CADUCA sin mensajes del equipo, o con "0".
+        if conversacion.modo != "HUMANO":
+            conversacion.modo = "HUMANO"
+            conversacion.estado = "ASESOR"
+            conversacion.save()
 
         texto = request.POST.get(
             "mensaje",
