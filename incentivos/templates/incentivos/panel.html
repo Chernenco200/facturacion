@@ -20,6 +20,29 @@
   <a class="btn btn-primary" href="{% url 'toma_escanear' inventario.toma.pk %}">Ir a escanear</a>
 </div>
 {% endif %}
+{% if responsable %}
+<div class="card mb-3 border-warning"><div class="card-body">
+  <h5 class="card-title">Tus tareas pendientes</h5>
+  {% for t in responsable %}
+  <div class="d-flex flex-wrap align-items-center gap-2 py-2 border-bottom">
+    <div class="flex-grow-1"><b>{{ t.tipo.nombre }}</b>{% if t.fecha_limite %} · plazo {{ t.fecha_limite|date:"d/m" }}{% endif %}{% if t.fecha_objetivo %} · hoy{% endif %}
+      <br><small class="text-muted">{{ t.descripcion }}</small></div>
+    {% if t.estado == "TERMINADA" %}<span class="badge bg-info text-dark">Hecha · esperando aprobación</span>
+    {% elif not solo_lectura %}
+      {% if t.estado == "EN_CURSO" %}<a class="btn btn-sm btn-dark" href="{% url 'incentivos:tarea' t.pk %}">Continuar</a>
+      {% else %}<form method="post" action="{% url 'incentivos:tomar' t.pk %}">{% csrf_token %}<button class="btn btn-sm btn-warning">Hacer ahora</button></form>{% endif %}
+    {% endif %}
+  </div>
+  {% endfor %}
+  <small class="text-muted">Quedan aquí hasta que las hagas y, si corresponde, la gerencia las apruebe.</small>
+</div></div>
+{% endif %}
+{% if fotos.por_hacer %}
+<div class="alert alert-light border d-flex flex-wrap justify-content-between align-items-center gap-2">
+  <div><b>Fotos de monturas</b> · {{ fotos.puntos }} pts por montura. Faltan {{ fotos.sin_fotos }} sin fotos{% if fotos.incompletas %}, {{ fotos.incompletas }} incompletas{% endif %} y {{ fotos.antiguas }} con fotos antiguas para mejorar. Tú escoges la montura.</div>
+  {% if not solo_lectura %}<a class="btn btn-outline-primary" href="{% url 'incentivos:fotos' %}">Tomar fotos</a>{% endif %}
+</div>
+{% endif %}
 {% if asignadas %}
 <div class="card mb-3 border-primary"><div class="card-body">
   <h5 class="card-title">Tareas asignadas por la gerencia</h5>

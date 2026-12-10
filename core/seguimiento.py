@@ -42,6 +42,53 @@ MESES_INICIO_RENOVACION = 12
 MESES_INICIO_REACTIVACION = 18
 MESES_ENTRE_CAMPANAS = 12
 
+# 09/12/2026: las campañas (encuesta de 7 días, renovación y reactivación) son
+# solo para quien compró LUNAS. Quien compró solo una montura, un perno, un
+# líquido o un servicio no entra. Una línea es de lunas si su descripción
+# empieza con "OD:"/"OI:" o menciona la luna, el material o el tratamiento.
+LUNAS_REGEX = (
+    r"^\s*o[di]\s*:|luna|resina|monofocal|multifocal|bifocal|policarbonato|progresiv"
+    r"|cristal|antirref|blue protect|fotomatic|photomatic|fotocrom"
+)
+
+
+def _detalle_lunas():
+    from .models import DetalleTicketVenta
+
+    return DetalleTicketVenta.objects.filter(ticket_numero_id=OuterRef("pk"), descripcion__iregex=LUNAS_REGEX)
+
+
+def q_ticket_con_lunas(prefijo=""):
+    """Q para filtrar TicketVenta (prefijo "" ) u otro modelo vía prefijo, p. ej. "ticket__"."""
+    return Q(**{f"{prefijo}detalles__descripcion__iregex": LUNAS_REGEX})
+
+
+def encuestas_pendientes_qs(hoy=None):
+    """Órdenes entregadas hace 7 a 30 días, con lunas, sin encuesta enviada."""
+    from datetime import timedelta
+
+    hoy = hoy or timezone.localdate()
+    from .models import DetalleTicketVenta
+
+    return (
+        OrdenTrabajo.objects.select_related("ticket", "ticket__cliente")
+        .filter(
+            estado="ENTREGADO",
+            ts_entregado__date__gte=hoy - timedelta(days=30),
+            ts_entregado__date__lte=hoy - timedelta(days=7),
+            encuesta_enviada=False,
+            ticket__cliente__telefono__isnull=False,
+        )
+        .exclude(ticket__cliente__telefono="")
+        .filter(Exists(DetalleTicketVenta.objects.filter(
+            ticket_numero_id=OuterRef("ticket_id"), descripcion__iregex=LUNAS_REGEX)))
+        .order_by("-ts_entregado")
+    )
+
+
+def ticket_tiene_lunas(ticket):
+    return ticket.detalles.filter(descripcion__iregex=LUNAS_REGEX).exists()
+
 
 # ==============================================================
 # FECHAS Y CATEGORÍAS
@@ -99,9 +146,10 @@ def maxima_compra_dia_cliente(cliente):
 
 def _clientes_comerciales(hoy=None):
     """
-    Clientes con teléfono y al menos una compra, que NO recibieron
+    Clientes con teléfono y al menos una compra DE LUNAS, que NO recibieron
     renovación ni reactivación en los últimos 12 meses.
-    Anota ultima_compra (fecha del ticket más reciente).
+    Anota ultima_compra (fecha de la compra de lunas más reciente: un perno
+    o un líquido comprado después no cuenta como renovación).
     """
 
     f = fechas_referencia(hoy)
@@ -110,7 +158,10 @@ def _clientes_comerciales(hoy=None):
         Cliente.objects
         .filter(telefono__isnull=False)
         .exclude(telefono="")
-        .annotate(ultima_compra=Max("ticketventa__fecha_emision"))
+        .annotate(ultima_compra=Max(
+            "ticketventa__fecha_emision",
+            filter=Q(ticketventa__detalles__descripcion__iregex=LUNAS_REGEX),
+        ))
         .filter(ultima_compra__isnull=False)
         .filter(
             Q(fecha_ultima_renovacion__isnull=True)
@@ -139,6 +190,7 @@ def clientes_renovacion_qs(hoy=None):
     ultimo_ticket = (
         TicketVenta.objects
         .filter(cliente_id=OuterRef("pk"))
+        .filter(Exists(_detalle_lunas()))
         .order_by("-fecha_emision", "-id")
         .values("numero")[:1]
     )

@@ -4364,27 +4364,15 @@ def seguimiento_whatsapp(request):
 
     from core.seguimiento import (
         clientes_reactivacion_lista,
+        encuestas_pendientes_qs,
         clientes_renovacion_qs,
         controles_menores_qs,
     )
 
     hoy = timezone.localdate()
 
-    # Encuesta: entre 7 y 30 días desde la entrega
-    encuesta_desde = hoy - timedelta(days=30)
-    encuesta_hasta = hoy - timedelta(days=7)
-
-    encuestas = OrdenTrabajo.objects.select_related(
-        "ticket", "ticket__cliente"
-    ).filter(
-        estado="ENTREGADO",
-        ts_entregado__date__gte=encuesta_desde,
-        ts_entregado__date__lte=encuesta_hasta,
-        encuesta_enviada=False,
-        ticket__cliente__telefono__isnull=False,
-    ).exclude(
-        ticket__cliente__telefono=""
-    ).order_by("-ts_entregado")
+    # Encuesta: entre 7 y 30 días desde la entrega, solo compras con lunas
+    encuestas = encuestas_pendientes_qs(hoy)
 
     # Control menores: 6 a 9 meses desde la entrega, una fila por menor
     controles_menores = controles_menores_qs(hoy)

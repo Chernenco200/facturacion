@@ -101,6 +101,8 @@ def panel(request):
     mes = S.calcular_mes(trab, periodo)
     ctx = {
         "asignadas": S.tareas_asignadas_pendientes(trab.usuario),
+        "responsable": S.tareas_con_responsable(trab.usuario),
+        "fotos": S.resumen_fotos(),
         "inventario": S.inventario_del_trabajador(trab.usuario),
         "devoluciones": S.devoluciones_hoy(trab.usuario),
         "devoluciones_max": P("DEVOLUCIONES_MAX_DIA"),
@@ -213,6 +215,13 @@ def tarea_detalle(request, pk):
             ok, msg = S.completar_tel(tarea, tels)
         elif codigo == TipoTarea.MED:
             ok, msg = S.completar_med(tarea, request.FILES, request.POST)
+        elif codigo == TipoTarea.REV:
+            filas = zip(request.POST.getlist("h_cod"), request.POST.getlist("h_problema"),
+                        request.POST.getlist("h_nota"))
+            ok, msg = S.completar_rev(tarea, list(filas), sin_hallazgos=bool(request.POST.get("sin_hallazgos")))
+        elif codigo == TipoTarea.LIMP:
+            vitrinas = request.POST.getlist("vitrina") + [request.POST.get("otra_vitrina", "")]
+            ok, msg = S.completar_limp(tarea, vitrinas)
         (messages.success if ok else messages.error)(request, msg)
         if ok:
             if request.POST.get("seguir"):
@@ -237,6 +246,11 @@ def tarea_detalle(request, pk):
         ctx["inventario"] = S.inventario_del_trabajador(request.user)
     if codigo == TipoTarea.MED:
         ctx["medidores"] = list(enumerate(P("MED_MEDIDORES")))
+    if codigo == TipoTarea.REV:
+        ctx["problemas"] = P("REV_PROBLEMAS")
+        ctx["filas_rev"] = range(8)
+    if codigo == TipoTarea.LIMP:
+        ctx["vitrinas"] = P("VITRINAS")
     ctx["minutos"] = tarea.minutos_trabajados
     return render(request, "incentivos/tarea.html", ctx)
 
@@ -376,6 +390,7 @@ def gerencia(request):
         "cierres": CierreMensual.objects.filter(periodo=periodo).select_related("usuario"),
         "puede_cerrar": hoy() > ultimo_dia(periodo),
         "inventario": _inventario_tienda(),
+        "hallazgos": S.hallazgos_de_monturas(hoy() - timedelta(days=60))[:50],
     }
     return render(request, "incentivos/gerencia.html", ctx)
 
@@ -518,7 +533,15 @@ def turnos(request):
 
 @gerencia_required
 def asistencia(request):
+    from accounts.decorators import es_admin
+
     periodo = parse_periodo(request.GET.get("mes"), primer_dia(hoy()))
+    if request.method == "POST" and request.POST.get("accion") in ("aprobar_extra", "rechazar_extra"):
+        a = get_object_or_404(Asistencia, pk=request.POST.get("id"))
+        ok, msg = S.revisar_extra(a, request.user, request.POST["accion"] == "aprobar_extra",
+                                  request.POST.get("minutos") or None)
+        (messages.success if ok else messages.error)(request, f"{a.usuario} {a.fecha:%d/%m}: {msg}")
+        return redirect(f"{request.path}?mes={periodo:%Y-%m}")
     if request.method == "POST":
         motivo = request.POST.get("motivo", "").strip() or "Justificado por la gerencia"
         if request.POST.get("id"):
@@ -529,10 +552,17 @@ def asistencia(request):
         S.justificar(a, motivo, request.user)
         messages.success(request, f"Justificado {a.usuario} {a.fecha}.")
         return redirect(f"{request.path}?mes={periodo:%Y-%m}")
-    regs = (Asistencia.objects.filter(fecha__gte=periodo, fecha__lte=ultimo_dia(periodo))
-            .select_related("usuario").order_by("-fecha", "usuario__username"))
+    regs = list(Asistencia.objects.filter(fecha__gte=periodo, fecha__lte=ultimo_dia(periodo))
+                .select_related("usuario").order_by("-fecha", "usuario__username"))
+    for a in regs:  # horas extra: se recalculan mientras no estén aprobadas o rechazadas
+        if a.salida and a.extra_estado not in (Asistencia.EXTRA_APROBADA, Asistencia.EXTRA_RECHAZADA):
+            try:
+                S.calcular_extra(a)
+            except Exception:  # noqa: BLE001
+                pass
     return render(request, "incentivos/asistencia.html", {
         "periodo": periodo, "registros": regs, "trabajadores": S.trabajadores(), "hoy": hoy(),
+        "extras": S.resumen_extra(periodo), "puede_aprobar": es_admin(request.user),
     })
 
 
@@ -611,6 +641,8 @@ def panel_de(request, trabajador_id):
         "turno": Turno.objects.filter(usuario=trab.usuario, fecha=hoy_).first(),
         "mes": S.calcular_mes(trab, periodo), "ranking": S.ranking(periodo), "bono": _bono_de(trab, periodo),
         "asignadas": S.tareas_asignadas_pendientes(trab.usuario),
+        "responsable": S.tareas_con_responsable(trab.usuario),
+        "fotos": S.resumen_fotos(),
         "inventario": S.inventario_del_trabajador(trab.usuario),
         "movimientos": movimientos_para_panel(trab.usuario, periodo),
     })
@@ -655,3 +687,45 @@ def esperando_json(request):
     from django.http import JsonResponse
 
     return JsonResponse(S.clientes_esperando())
+
+
+
+@trabajador_required
+@require_POST
+def tomar(request, pk):
+    """Empezar una tarea propia (medidores, revisión de monturas, limpieza) desde el panel."""
+    tarea = get_object_or_404(Tarea, pk=pk)
+    ok, msg = S.tomar_tarea(request.user, tarea)
+    if not ok:
+        messages.error(request, msg)
+        return redirect("incentivos:panel")
+    return redirect("incentivos:tarea", pk=tarea.pk)
+
+
+@trabajador_required
+def fotos(request):
+    """Fotos de monturas: el trabajador escanea o escribe el código y sube las fotos."""
+    cod = (request.POST.get("cod") or request.GET.get("cod") or "").strip()
+    producto = Producto.objects.filter(cod=cod).first() if cod else None
+    if cod and not producto:
+        messages.error(request, f"No existe la montura {cod}.")
+    clave = f"foto_inicio_{producto.pk}" if producto else ""
+    if request.method == "POST" and producto:
+        from datetime import datetime as _dt
+
+        inicio = None
+        try:
+            inicio = _dt.fromisoformat(request.session.get(clave, ""))
+        except ValueError:
+            pass
+        ok, msg = S.subir_fotos(request.user, producto, request.FILES, inicio=inicio)
+        (messages.success if ok else messages.error)(request, msg)
+        if ok:
+            request.session.pop(clave, None)
+            return redirect("incentivos:fotos")
+    estado = S.estado_fotos(producto) if producto else None
+    if producto and estado["puede"] and request.method == "GET":
+        request.session[clave] = ahora().isoformat()
+    return render(request, "incentivos/fotos.html", {
+        "producto": producto, "estado": estado, "resumen": S.resumen_fotos(), "cod": cod,
+    })

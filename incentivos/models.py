@@ -67,10 +67,16 @@ class TipoTarea(models.Model):
     EXAMEN = "EXAMEN"
     ASIGNADA = "ASIGNADA"
     MED = "MED"  # fotos de los medidores de luz, una vez al mes
+    REV = "REV"  # revisar monturas (biselador, una vez al mes)
+    LIMP = "LIMP"  # limpiar monturas y vitrinas (martes y viernes)
 
     # INV ya no va en la cola: el inventario se hace escaneando en el módulo Inventario (02/12/2026)
-    EN_COLA = (FOTO, COD, WA_LISTA, WA_RESP, TEL, MED)
-    MENSUALES = (MED,)  # salen primero en la cola mientras dura su plazo
+    # FOTO tampoco (09/12/2026): el trabajador escoge la montura en "Fotos de monturas".
+    EN_COLA = (COD, WA_LISTA, WA_RESP, TEL, MED, REV, LIMP)
+    MENSUALES = (MED, REV)  # salen primero en la cola mientras dura su plazo
+    # Tareas con responsable fijo: no vuelven a la cola general; quedan en su pantalla
+    # hasta que las haga (y, si requieren aprobación, hasta que la gerencia las apruebe).
+    CON_RESPONSABLE = (MED, REV, LIMP)
     RESULTADOS = (REEL, CITA, RESENA, EXAMEN)
     # CITA = "Venta cerrada por WhatsApp" (la calcula el sistema cada noche)
 
@@ -292,6 +298,19 @@ class Asistencia(models.Model):
     puntos_dia = models.DecimalField(max_digits=7, decimal_places=2, default=0)
     cumplido = models.BooleanField(null=True, blank=True)
     procesado_en = models.DateTimeField(null=True, blank=True)
+    # Horas extra (09/12/2026): solo cuentan si hubo entrega pactada al final del día
+    # o ventas entre 7 y 8 p. m.; las aprueba un ADMIN.
+    EXTRA_PENDIENTE = "PENDIENTE"
+    EXTRA_APROBADA = "APROBADA"
+    EXTRA_RECHAZADA = "RECHAZADA"
+    minutos_extra = models.PositiveSmallIntegerField(default=0, help_text="Después del fin del turno")
+    extra_motivo = models.CharField(max_length=255, blank=True, default="")
+    extra_estado = models.CharField(max_length=10, blank=True, default="", choices=[
+        ("", "—"), (EXTRA_PENDIENTE, "Por aprobar"), (EXTRA_APROBADA, "Aprobada"), (EXTRA_RECHAZADA, "Rechazada")])
+    extra_minutos_aprobados = models.PositiveSmallIntegerField(default=0)
+    extra_revisada_por = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
+                                           on_delete=models.SET_NULL, related_name="+")
+    extra_revisada_en = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         verbose_name = "Asistencia"

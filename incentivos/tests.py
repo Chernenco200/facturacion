@@ -360,34 +360,62 @@ class Cambios01DicTests(TestCase):
         self.assertIn('value="salida"', html)
 
     # 3. Medidores de luz
-    def test_medidores_una_vez_al_mes(self):
-        self.assertEqual(S.ventana_mensual(date(2026, 12, 20), "MED"), (date(2026, 12, 1), date(2026, 12, 2)))
-        with a_las(date(2026, 12, 1), 10):
-            self.assertEqual(S._generar_med(date(2026, 12, 1)), 1)
-            self.assertEqual(S._generar_med(date(2026, 12, 1)), 0)
-        tarea = Tarea.objects.get(tipo__codigo="MED")
-        self.assertEqual(tarea.fecha_limite, date(2026, 12, 2))
-        self.assertIn("Medidor 1", tarea.descripcion)
+    def supervisora(self):
+        self.u.profile.rol = "SUPERVISOR"
+        self.u.profile.save()
 
-    def test_medidores_vencidos_dejan_alerta(self):
-        with a_las(date(2026, 12, 1), 10):
-            S._generar_med(date(2026, 12, 1))
-        with a_las(date(2026, 12, 3), 10):
-            S._generar_med(date(2026, 12, 3))
-        self.assertFalse(Tarea.objects.filter(tipo__codigo="MED").exists())
+    def test_medidores_una_vez_al_mes(self):
+        # 09/12/2026: el día 24, para el supervisor
+        self.supervisora()
+        self.assertEqual(S.ventana_mensual(date(2026, 12, 20), "MED"), (date(2026, 12, 24), date(2026, 12, 25)))
+        with a_las(date(2026, 12, 23), 10):
+            self.assertEqual(S._generar_med(date(2026, 12, 23)), 0)
+        with a_las(date(2026, 12, 24), 10):
+            self.assertEqual(S._generar_med(date(2026, 12, 24)), 1)
+            self.assertEqual(S._generar_med(date(2026, 12, 24)), 0)
+        tarea = Tarea.objects.get(tipo__codigo="MED")
+        self.assertEqual(tarea.asignada_a, self.u)
+        self.assertIn("Medidor 1", tarea.descripcion)
+        self.assertIn(tarea, list(S.tareas_con_responsable(self.u)))
+
+    def test_medidores_vencidos_siguen_hasta_hacerse(self):
+        self.supervisora()
+        with a_las(date(2026, 12, 24), 10):
+            S._generar_med(date(2026, 12, 24))
+        with a_las(date(2026, 12, 28), 10):
+            S._generar_med(date(2026, 12, 28))
+        self.assertTrue(Tarea.objects.filter(tipo__codigo="MED", estado=Tarea.PENDIENTE).exists())
         self.assertTrue(Alerta.objects.filter(detalle__icontains="medidores").exists())
+        # al devolverla a la cola sigue siendo de la supervisora
+        t = Tarea.objects.get(tipo__codigo="MED")
+        with a_las(date(2026, 12, 28), 11):
+            S.tomar_tarea(self.u, t)
+            t.refresh_from_db()
+            S._devolver_a_cola(t)
+        t.refresh_from_db()
+        self.assertEqual(t.asignada_a, self.u)
+
+    def test_medidores_rechazados_se_vuelven_a_pedir(self):
+        self.supervisora()
+        with a_las(date(2026, 12, 24), 10):
+            S._generar_med(date(2026, 12, 24))
+            t = Tarea.objects.get(tipo__codigo="MED")
+            S.eliminar(t, None, "fotos borrosas")
+            self.assertEqual(S._generar_med(date(2026, 12, 24)), 1)
 
     def test_medidores_salen_primero_en_la_cola(self):
+        self.supervisora()
         Tarea.objects.create(tipo=TipoTarea.objects.get(codigo="TEL"), prioridad=1, datos={"clientes": []})
-        with a_las(date(2026, 12, 1), 10):
-            S._generar_med(date(2026, 12, 1))
+        with a_las(date(2026, 12, 24), 10):
+            S._generar_med(date(2026, 12, 24))
             with mock.patch.object(S, "generar_tareas"):
                 t, nueva = S.siguiente_tarea(self.u)
         self.assertEqual(t.tipo.codigo, "MED")
 
     def test_completar_medidores(self):
-        with a_las(date(2026, 12, 1), 10):
-            S._generar_med(date(2026, 12, 1))
+        self.supervisora()
+        with a_las(date(2026, 12, 24), 10):
+            S._generar_med(date(2026, 12, 24))
             with mock.patch.object(S, "generar_tareas"):
                 tarea, _ = S.siguiente_tarea(self.u)
             ok, msg = S.completar_med(tarea, {"med_0": foto(b"a"), "med_1": foto(b"b")})
@@ -403,6 +431,9 @@ class Cambios01DicTests(TestCase):
         self.assertEqual(tarea.datos["fotos"][0]["lectura"], "1234")
         self.assertEqual(len(S.fotos_medidores(tarea)), 3)
         self.assertFalse(Alerta.objects.filter(tipo=Alerta.FOTO_REPETIDA).exists())
+        self.assertIn(tarea, list(S.tareas_con_responsable(self.u)))  # sigue a la vista hasta aprobarla
+        S.aprobar(tarea, self.u)
+        self.assertNotIn(tarea, list(S.tareas_con_responsable(self.u)))
 
     def test_foto_de_medidor_repetida(self):
         anterior = Tarea.objects.create(tipo=TipoTarea.objects.get(codigo="MED"), estado=Tarea.APROBADA,

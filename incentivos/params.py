@@ -52,8 +52,27 @@ DEFAULTS = {
     "INV_PLAZO_DIAS": ("2", "int", "Días que dura el conteo de inventario del mes"),
     "MED_MEDIDORES": ("Medidor 1, Medidor 2, Medidor 3", "list",
                       "Medidores de luz que se fotografían cada mes (nombres separados por comas)"),
-    "MED_DIA_INICIO": ("1", "int", "Día del mes en que se toman las fotos de los medidores de luz (si cae domingo o feriado, pasa al siguiente día)"),
-    "MED_PLAZO_DIAS": ("2", "int", "Días de plazo para las fotos de los medidores de luz"),
+    "MED_DIA_INICIO": ("24", "int", "Día del mes en que se toman las fotos de los medidores de luz (si cae domingo o feriado, pasa al siguiente día)"),
+    "MED_PLAZO_DIAS": ("2", "int", "Días en que la tarea de los medidores sale primero (después sigue en su pantalla hasta hacerla)"),
+    "MED_ROL": ("SUPERVISOR", "str", "Rol que toma las fotos de los medidores de luz (ADMIN, SUPERVISOR, VENDEDOR…)"),
+    # Fotos de monturas: el trabajador escoge la montura (09/12/2026)
+    "FOTO_REEMPLAZO_ANTES": ("2026-12-01", "str", "Las fotos subidas antes de esta fecha (AAAA-MM-DD) se pueden reemplazar por otras mejores"),
+    # Revisar monturas (biselador, una vez al mes)
+    "REV_DIA_INICIO": ("15", "int", "Día del mes en que el biselador revisa el estado de las monturas (si cae domingo o feriado, pasa al siguiente día)"),
+    "REV_PLAZO_DIAS": ("3", "int", "Días en que la revisión de monturas sale primero (después sigue en su pantalla hasta hacerla)"),
+    "REV_PROBLEMAS": ("Brazos flojos, Pelada, Rota, Falta tornillo, Plaquetas dañadas, Rayada, Desoldada, Bisagra dañada, Otro",
+                      "list", "Problemas que se pueden registrar al revisar monturas"),
+    # Limpiar monturas y vitrinas
+    "LIMP_DIAS": ("martes, viernes", "list", "Días de la semana en que se limpian monturas y vitrinas"),
+    "LIMP_ROLES": ("VENDEDOR, SUPERVISOR", "list", "Roles a los que se asigna la limpieza"),
+    "VITRINAS": ("ACETATO HOMBRE, ACETATO MUJER, CAREY HOMBRE, CAREY MUJER, METAL MESA, MONTURAS DE MARCA, "
+                 "NANO, NIÑOS, SOLARES, TENDENCIA HOMBRE, TENDENCIA MUJER, TENDENCIA OFERTA, OFERTA, LECTORES, SEGURIDAD",
+                 "list", "Vitrinas de la tienda (limpieza e inventario)"),
+    # Horas extra
+    "EXTRA_VENTA_DESDE": ("19:00", "time", "Horas extra: cuentan si el trabajador vendió desde esta hora…"),
+    "EXTRA_VENTA_HASTA": ("20:00", "time", "…hasta esta hora"),
+    "EXTRA_ENTREGA_DESDE": ("19:00", "time", "Horas extra: o si hubo una entrega pactada desde esta hora (domingos y feriados: desde 45 min antes del cierre)"),
+    "EXTRA_MINIMO_MIN": ("10", "int", "Minutos mínimos después del turno para registrar horas extra"),
     "INV_UNIDAD": ("montura", "str", "Unidad del conteo (POR CONFIRMAR: montura o bandeja)"),
     "TEL_LOTE": ("10", "int", "Clientes por tarea de teléfonos"),
     "TEL_LOTES_ABIERTOS": ("3", "int", "Máximo de lotes de teléfonos abiertos a la vez"),

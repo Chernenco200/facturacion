@@ -214,30 +214,12 @@ def monturas_sin_ficha():
 
 
 def _generar_foto():
-    t = tipo(TipoTarea.FOTO)
-    if not t.activo:
-        return 0
-    precio_marca = P("FOTO_PRECIO_MARCA")
-    sin_fotos = monturas_sin_fotos()
-    ids_sin_fotos = set(sin_fotos.values_list("id", flat=True))
-    # Quitar tareas pendientes que ya no hacen falta (fotos subidas por otra vía o sin stock)
-    Tarea.objects.filter(tipo=t, estado=Tarea.PENDIENTE, inicio__isnull=True).exclude(
-        producto_id__in=ids_sin_fotos).delete()
-    con_tarea = set(
-        Tarea.objects.filter(tipo=t, estado__in=[Tarea.PENDIENTE, Tarea.EN_CURSO, Tarea.TERMINADA])
-        .values_list("producto_id", flat=True)
-    )
-    nuevas = []
-    for p in sin_fotos.exclude(id__in=con_tarea).only("id", "precio_venta", "tipo", "nuevo"):
-        if (p.precio_venta or 0) > precio_marca or p.tipo == "Monturas de Marca":
-            prio = 10
-        elif p.nuevo:
-            prio = 20
-        else:
-            prio = 30
-        nuevas.append(Tarea(tipo=t, producto_id=p.id, prioridad=prio))
-    Tarea.objects.bulk_create(nuevas)
-    return len(nuevas)
+    """
+    09/12/2026: las fotos ya no salen en la cola. Cada trabajador escoge la montura en
+    "Fotos de monturas" (como en el inventario). Aquí solo se limpian las tareas viejas.
+    """
+    Tarea.objects.filter(tipo__codigo=TipoTarea.FOTO, estado=Tarea.PENDIENTE, inicio__isnull=True).delete()
+    return 0
 
 
 def _generar_cod():
@@ -507,29 +489,156 @@ def inventario_del_trabajador(usuario):
     }
 
 
-def _generar_med(fecha):
+def usuarios_con_rol(roles):
+    """Trabajadores de Puntos IC cuyo usuario tiene alguno de esos roles (ADMIN, SUPERVISOR…)."""
+    roles = {r.strip().upper() for r in ([roles] if isinstance(roles, str) else roles) if r.strip()}
+    return [t for t in trabajadores()
+            if (getattr(getattr(t.usuario, "profile", None), "rol", "") or "").upper() in roles]
+
+
+def _mensual_con_responsable(fecha, codigo, prefijo, responsable, descripcion):
     """
-    Fotos de los medidores de luz una vez al mes, en un plazo de MED_PLAZO_DIAS días.
-    Es una sola tarea con una foto por medidor. Si vence sin hacerse, se retira y queda
-    una alerta para la gerencia.
+    Tarea mensual con responsable fijo: se crea el día <prefijo>_DIA_INICIO y queda en la
+    pantalla del responsable hasta que la haga y, si requiere aprobación, la gerencia la
+    apruebe. Si la gerencia la elimina (rechaza), se vuelve a crear.
     """
-    t = tipo(TipoTarea.MED)
+    t = tipo(codigo)
     if not t.activo:
         return 0
-    inicio, fin = ventana_mensual(fecha, "MED")
-    del_mes = Tarea.objects.filter(tipo=t, creada__gte=rango_dia(primer_dia(fecha))[0])
-    if fecha > fin:
-        pendientes = list(del_mes.filter(estado=Tarea.PENDIENTE, inicio__isnull=True))
-        if pendientes:
-            Alerta.objects.create(fecha=fecha, tipo=Alerta.OTRO,
-                                  detalle="No se tomaron las fotos de los medidores de luz del mes")
-            Tarea.objects.filter(pk__in=[x.pk for x in pendientes]).delete()
-        return 0
+    inicio, fin = ventana_mensual(fecha, prefijo)
+    del_mes = (Tarea.objects.filter(tipo=t, creada__gte=rango_dia(primer_dia(fecha))[0])
+               .exclude(estado=Tarea.ELIMINADA))
     if fecha < inicio or del_mes.exists():
+        if fecha > fin and del_mes.filter(estado__in=Tarea.ABIERTAS).exists():
+            detalle = f"{t.nombre}: vencido el plazo ({fin:%d/%m}) y aún no se hace"
+            if not Alerta.objects.filter(detalle=detalle[:255]).exists():
+                Alerta.objects.create(fecha=fecha, tipo=Alerta.OTRO, detalle=detalle[:255])
         return 0
-    Tarea.objects.create(tipo=t, prioridad=1, fecha_limite=fin,
-                         descripcion="Fotos de los medidores de luz: " + ", ".join(P("MED_MEDIDORES", fecha)))
+    Tarea.objects.create(tipo=t, prioridad=1, fecha_limite=fin, asignada_a=responsable,
+                         descripcion=descripcion[:255])
     return 1
+
+
+def _generar_med(fecha):
+    """Fotos de los medidores de luz: el día MED_DIA_INICIO (24), para el rol MED_ROL (supervisor)."""
+    candidatos = usuarios_con_rol(P("MED_ROL", fecha))
+    responsable = candidatos[0].usuario if candidatos else None
+    return _mensual_con_responsable(
+        fecha, TipoTarea.MED, "MED", responsable,
+        "Fotos de los medidores de luz: " + ", ".join(P("MED_MEDIDORES", fecha)))
+
+
+def _generar_rev(fecha):
+    """Revisar monturas: una vez al mes, para el biselador."""
+    biselador = next((t for t in trabajadores() if t.es_biselador), None)
+    return _mensual_con_responsable(
+        fecha, TipoTarea.REV, "REV", biselador.usuario if biselador else None,
+        "Revisar el estado de las monturas y anotar los hallazgos (brazos flojos, peladas, rotas…)")
+
+
+DIAS_SEMANA = ("lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo")
+
+
+def _sin_tilde(texto):
+    for a, b in (("á", "a"), ("é", "e"), ("í", "i"), ("ó", "o"), ("ú", "u")):
+        texto = texto.replace(a, b)
+    return texto.strip().lower()
+
+
+def _generar_limp(fecha):
+    """Limpiar monturas y vitrinas: los días LIMP_DIAS, una tarea para cada vendedor y supervisor."""
+    t = tipo(TipoTarea.LIMP)
+    if not t.activo:
+        return 0
+    # Las de días anteriores que no se hicieron se retiran (sin descontar puntos)
+    Tarea.objects.filter(tipo=t, estado=Tarea.PENDIENTE, fecha_objetivo__lt=fecha).delete()
+    dias = {_sin_tilde(d) for d in P("LIMP_DIAS", fecha)}
+    if DIAS_SEMANA[fecha.weekday()] not in dias:
+        return 0
+    responsables = usuarios_con_rol(P("LIMP_ROLES", fecha))
+    con_turno = {x.usuario_id for x in trabajadores_con_turno(fecha)}
+    if con_turno:
+        responsables = [r for r in responsables if r.usuario_id in con_turno]
+    ya = set(Tarea.objects.filter(tipo=t, fecha_objetivo=fecha).values_list("asignada_a_id", flat=True))
+    nuevas = [Tarea(tipo=t, fecha_objetivo=fecha, asignada_a=r.usuario, prioridad=1,
+                    descripcion="Limpiar monturas y vitrinas: anota qué vitrinas limpiaste")
+              for r in responsables if r.usuario_id not in ya]
+    Tarea.objects.bulk_create(nuevas)
+    return len(nuevas)
+
+
+def tareas_con_responsable(usuario):
+    """Medidores, revisión de monturas y limpieza: quedan en su pantalla hasta hacerlas y aprobarlas."""
+    return (Tarea.objects.filter(asignada_a=usuario, tipo__codigo__in=TipoTarea.CON_RESPONSABLE,
+                                 estado__in=[Tarea.PENDIENTE, Tarea.EN_CURSO, Tarea.TERMINADA])
+            .filter(Q(fecha_objetivo__isnull=True) | Q(fecha_objetivo=hoy()) | ~Q(estado=Tarea.PENDIENTE))
+            .select_related("tipo").order_by("estado", "id"))
+
+
+def tomar_tarea(usuario, tarea):
+    """El responsable empieza una tarea suya desde su panel. Devuelve (ok, mensaje)."""
+    if tarea.asignada_a_id != usuario.pk:
+        return False, "Esa tarea es de otra persona."
+    if tarea.estado == Tarea.EN_CURSO:
+        return True, ""
+    if tarea.estado != Tarea.PENDIENTE:
+        return False, "Esa tarea ya se hizo."
+    actual = tarea_en_curso(usuario)
+    if actual and actual.pk != tarea.pk:
+        return False, f"Primero termina o devuelve la tarea en curso ({actual.tipo.nombre})."
+    tarea.estado = Tarea.EN_CURSO
+    tarea.inicio = ahora()
+    tarea.pausada_en = None
+    tarea.segundos_pausa = 0
+    tarea.save(update_fields=["estado", "inicio", "pausada_en", "segundos_pausa"])
+    return True, ""
+
+
+def completar_rev(tarea, hallazgos, sin_hallazgos=False):
+    """hallazgos: [(codigo, problema, nota)]. Cada código debe existir."""
+    from core.models import Producto
+
+    filas, desconocidos = [], []
+    for cod, problema, nota in hallazgos:
+        cod = (cod or "").strip()
+        if not cod:
+            continue
+        p = Producto.objects.filter(cod=cod).first()
+        if not p:
+            desconocidos.append(cod)
+            continue
+        filas.append({"cod": p.cod, "producto": p.pk, "descripcion": p.descripcion[:80],
+                      "problema": (problema or "Otro").strip()[:40], "nota": (nota or "").strip()[:200]})
+    if desconocidos:
+        return False, "Estos códigos no existen: " + ", ".join(desconocidos)
+    if not filas and not sin_hallazgos:
+        return False, "Anota al menos un hallazgo, o marca que revisaste y no encontraste problemas."
+    evidencia = "; ".join(f"{f['cod']} {f['descripcion']}: {f['problema']}" + (f" ({f['nota']})" if f["nota"] else "")
+                          for f in filas) or "Revisé las monturas: sin problemas."
+    acreditar(tarea, tarea.tipo.puntos, f"Revisión de monturas: {len(filas)} hallazgo{'s' if len(filas) != 1 else ''}",
+              evidencia=evidencia, datos={"hallazgos": filas})
+    return True, f"Revisión registrada con {len(filas)} hallazgo{'s' if len(filas) != 1 else ''}. Queda pendiente de aprobación."
+
+
+def completar_limp(tarea, vitrinas):
+    vitrinas = [v.strip() for v in vitrinas if v and v.strip()]
+    if not vitrinas:
+        return False, "Marca o escribe qué vitrinas limpiaste."
+    acreditar(tarea, tarea.tipo.puntos, "Limpieza: " + ", ".join(vitrinas), evidencia=", ".join(vitrinas),
+              datos={"vitrinas": vitrinas})
+    return True, "Limpieza registrada: " + ", ".join(vitrinas) + "."
+
+
+def hallazgos_de_monturas(desde=None):
+    """Hallazgos de las revisiones (para la gerencia)."""
+    qs = Tarea.objects.filter(tipo__codigo=TipoTarea.REV, estado__in=[Tarea.TERMINADA, Tarea.APROBADA])
+    if desde:
+        qs = qs.filter(fin__gte=rango_dia(desde)[0])
+    filas = []
+    for t in qs.select_related("asignada_a").order_by("-fin"):
+        for h in (t.datos or {}).get("hallazgos", []):
+            filas.append({**h, "fecha": fecha_local(t.fin), "por": t.asignada_a, "tarea": t})
+    return filas
 
 
 TEL_VALIDO = r"^\s*(\+?51)?\s*9[0-9]{8}\s*$"
@@ -587,6 +696,7 @@ def generar_tareas(fecha=None, forzar=False):
                        ("WA_LISTA", lambda: _generar_wa_lista(fecha)),
                        ("WA_RESP", lambda: _generar_wa_resp(fecha)),
                        ("INV", lambda: _generar_inv(fecha)), ("MED", lambda: _generar_med(fecha)),
+                       ("REV", lambda: _generar_rev(fecha)), ("LIMP", lambda: _generar_limp(fecha)),
                        ("TEL", _generar_tel)):
         try:
             with transaction.atomic():
@@ -610,11 +720,9 @@ def _devolver_a_cola(tarea, motivo_alerta=None):
     tarea.inicio = None
     tarea.pausada_en = None
     tarea.segundos_pausa = 0
-    if tarea.tipo.codigo != TipoTarea.WA_LISTA:
-        usuario = tarea.asignada_a
+    usuario = tarea.asignada_a
+    if tarea.tipo.codigo != TipoTarea.WA_LISTA and tarea.tipo.codigo not in TipoTarea.CON_RESPONSABLE:
         tarea.asignada_a = None
-    else:
-        usuario = tarea.asignada_a
     tarea.save(update_fields=["estado", "inicio", "pausada_en", "segundos_pausa", "asignada_a"])
     if motivo_alerta:
         Tarea.objects.filter(pk=tarea.pk).update(veces_abandonada=tarea.veces_abandonada + 1)
@@ -802,11 +910,9 @@ def pendientes_lista_wa(fecha=None):
     from core.seguimiento import clientes_reactivacion_lista, clientes_renovacion_qs, controles_menores_qs
 
     fecha = fecha or hoy()
-    encuestas = OrdenTrabajo.objects.filter(
-        estado="ENTREGADO", ts_entregado__date__gte=fecha - timedelta(days=30),
-        ts_entregado__date__lte=fecha - timedelta(days=7), encuesta_enviada=False,
-        ticket__cliente__telefono__isnull=False,
-    ).exclude(ticket__cliente__telefono="").count()
+    from core.seguimiento import encuestas_pendientes_qs
+
+    encuestas = encuestas_pendientes_qs(fecha).count()
     controles = len(list(controles_menores_qs(fecha)))
     renovaciones = len(list(clientes_renovacion_qs(fecha)))
     reactivacion_pend = len(list(clientes_reactivacion_lista(fecha)))
@@ -1092,6 +1198,11 @@ def marcar(usuario, accion, dispositivo="", ip=None):
             t = tarea_en_curso(usuario)
             if t:
                 pausar(t)
+            calcular_extra(asis, guardar=False)
+            if asis.minutos_extra:
+                msg += f" Tiempo después del turno: {asis.minutos_extra} min" + (
+                    " (por aprobar)." if asis.extra_estado == Asistencia.EXTRA_PENDIENTE else
+                    " (no cuenta como hora extra: no hubo entrega pactada ni ventas de 7 a 8 p. m.).")
         asis.save()
     return True, msg
 
@@ -1160,6 +1271,10 @@ def procesar_dia(fecha, liberar=True):
             asis.save(update_fields=["cumplido", "procesado_en"])
             continue
         r = resultado_dia(trab, fecha, asis)
+        try:
+            calcular_extra(asis)
+        except Exception:
+            log.exception("Puntos IC: error calculando horas extra")
         asis.tickets, asis.meta, asis.puntos_dia, asis.cumplido = r["tickets"], r["meta"], r["puntos"], r["cumplido"]
         asis.procesado_en = ahora()
         asis.save(update_fields=["tickets", "meta", "puntos_dia", "cumplido", "procesado_en"])
@@ -1167,7 +1282,7 @@ def procesar_dia(fecha, liberar=True):
         resumen.append((trab.nombre_vendedor, r))
     if liberar:
         for t in Tarea.objects.filter(estado=Tarea.EN_CURSO, inicio__lt=rango_dia(fecha)[1]).select_related("tipo"):
-            if t.tipo.codigo == TipoTarea.ASIGNADA:
+            if t.tipo.codigo == TipoTarea.ASIGNADA or t.tipo.codigo in TipoTarea.CON_RESPONSABLE:
                 Tarea.objects.filter(pk=t.pk).update(estado=Tarea.PENDIENTE, inicio=None)
             else:
                 _devolver_a_cola(t)
@@ -1840,3 +1955,181 @@ def resumen_cola():
                   en_curso=Count("id", filter=Q(estado=Tarea.EN_CURSO)))
         .order_by("tipo__prioridad")
     )
+
+
+# =====================================================================
+# Fotos de monturas: el trabajador escoge la montura (09/12/2026)
+# =====================================================================
+
+FOTO_CAMPOS = ("imagenF", "imagenD", "imagenL")
+
+
+def _corte_fotos():
+    try:
+        return date.fromisoformat(str(P("FOTO_REEMPLAZO_ANTES")).strip())
+    except ValueError:
+        return date(2026, 12, 1)
+
+
+def estado_fotos(producto):
+    """
+    {'estado': 'SIN_FOTOS' | 'INCOMPLETA' | 'ANTIGUA' | 'NUEVA' | 'EN_REVISION', 'fecha', 'puede', 'texto'}.
+    ANTIGUA: tiene sus 3 fotos pero se subieron antes de FOTO_REEMPLAZO_ANTES (o fuera de
+    Puntos IC): se pueden reemplazar por otras mejores.
+    """
+    tiene = [c for c in FOTO_CAMPOS if getattr(producto, c)]
+    ultima = (Tarea.objects.filter(tipo__codigo=TipoTarea.FOTO, producto=producto,
+                                   estado__in=[Tarea.TERMINADA, Tarea.APROBADA, Tarea.EN_CURSO])
+              .order_by("-fin", "-id").first())
+    if ultima and ultima.estado == Tarea.EN_CURSO:
+        return {"estado": "EN_CURSO", "fecha": None, "puede": False,
+                "texto": f"{ultima.asignada_a} está subiendo sus fotos en este momento."}
+    fecha = fecha_local(ultima.fin) if ultima and ultima.fin else None
+    if not tiene:
+        return {"estado": "SIN_FOTOS", "fecha": None, "puede": True, "texto": "Sin fotos."}
+    if len(tiene) < 3:
+        return {"estado": "INCOMPLETA", "fecha": fecha, "puede": True,
+                "texto": f"Le faltan {3 - len(tiene)} foto{'s' if 3 - len(tiene) > 1 else ''}."}
+    if fecha is None or fecha < _corte_fotos():
+        return {"estado": "ANTIGUA", "fecha": fecha, "puede": True,
+                "texto": ("Fotos antiguas" + (f" ({fecha:%d/%m/%Y})" if fecha else "")
+                          + ": puedes reemplazarlas por otras mejores.")}
+    if ultima.estado == Tarea.TERMINADA:
+        return {"estado": "EN_REVISION", "fecha": fecha, "puede": False,
+                "texto": f"Fotos nuevas del {fecha:%d/%m/%Y}, esperando la revisión de la gerencia."}
+    return {"estado": "NUEVA", "fecha": fecha, "puede": False, "texto": f"Ya tiene fotos nuevas ({fecha:%d/%m/%Y})."}
+
+
+def resumen_fotos():
+    """Cuántas monturas con stock faltan (sin fotos, incompletas o antiguas)."""
+    from core.models import Producto
+
+    corte = rango_dia(_corte_fotos())[0]
+    base = Producto.objects.filter(tipo__in=MONTURAS, stock__gt=0).exclude(activo=False)
+    sin = base.filter(_vacio("imagenF") & _vacio("imagenD") & _vacio("imagenL")).count()
+    incompletas = base.filter(_vacio("imagenF") | _vacio("imagenD") | _vacio("imagenL")).count() - sin
+    nuevas = set(Tarea.objects.filter(tipo__codigo=TipoTarea.FOTO, fin__gte=corte,
+                                      estado__in=[Tarea.TERMINADA, Tarea.APROBADA]).values_list("producto_id", flat=True))
+    completas = base.exclude(_vacio("imagenF") | _vacio("imagenD") | _vacio("imagenL"))
+    antiguas = completas.exclude(id__in=nuevas).count()
+    return {"sin_fotos": sin, "incompletas": incompletas, "antiguas": antiguas,
+            "por_hacer": sin + incompletas + antiguas, "puntos": tipo(TipoTarea.FOTO).puntos}
+
+
+def subir_fotos(usuario, producto, archivos, inicio=None):
+    """
+    El trabajador sube las fotos de la montura que escogió. Si reemplaza fotos antiguas,
+    tiene que subir las 3. Devuelve (ok, mensaje).
+    """
+    est = estado_fotos(producto)
+    if not est["puede"]:
+        return False, est["texto"]
+    nuevos = [c for c in FOTO_CAMPOS if archivos.get(c)]
+    if est["estado"] == "ANTIGUA" and len(nuevos) < 3:
+        return False, "Para reemplazar fotos antiguas sube las 3 (frente, diagonal y lado)."
+    if not nuevos:
+        return False, "Sube las fotos de la montura."
+    faltan = [c for c in FOTO_CAMPOS if not archivos.get(c) and not getattr(producto, c)]
+    if faltan:
+        nombres = {"imagenF": "frente", "imagenD": "diagonal", "imagenL": "lado"}
+        return False, "Falta la foto de: " + ", ".join(nombres[c] for c in faltan)
+    actual = tarea_en_curso(usuario)
+    if actual:
+        pausar(actual)
+    with transaction.atomic():
+        tarea = Tarea.objects.create(
+            tipo=tipo(TipoTarea.FOTO), producto=producto, asignada_a=usuario, estado=Tarea.EN_CURSO,
+            inicio=inicio or ahora(), datos={"elegida": True, "reemplazo": est["estado"] == "ANTIGUA"},
+        )
+        ok, msg = completar_foto(tarea, archivos)
+        if not ok:
+            transaction.set_rollback(True)
+            return False, msg
+    return True, f"Fotos de {producto.cod} guardadas (+{tarea.tipo.puntos} pts). Quedan pendientes de revisión."
+
+
+# =====================================================================
+# Horas extra (09/12/2026)
+# =====================================================================
+
+def _motivos_extra(trab, fecha, fin_turno):
+    """Razones que justifican quedarse después del turno ese día (lista de textos)."""
+    from core.models import TicketVenta
+
+    from .horario import es_domingo_o_feriado
+
+    motivos = []
+    v_desde, v_hasta = P("EXTRA_VENTA_DESDE", fecha), P("EXTRA_VENTA_HASTA", fecha)
+    for t in (TicketVenta.objects.filter(fecha_emision=fecha, vendedor__iexact=trab.nombre_vendedor,
+                                         hora_emision__gte=v_desde, hora_emision__lt=v_hasta)
+              .order_by("hora_emision")):
+        motivos.append(f"Venta {t.hora_emision:%H:%M} (ticket {t.numero})")
+    e_desde = P("EXTRA_ENTREGA_DESDE", fecha)
+    if es_domingo_o_feriado(fecha):
+        e_desde = (datetime.combine(fecha, fin_turno) - timedelta(minutes=45)).time()
+    for t in TicketVenta.objects.filter(fecha_entrega__contains=fecha.strftime("%d/%m/%Y")).order_by("numero"):
+        p = fecha_prometida(t)
+        if p and p.date() == fecha and p.time() >= e_desde:
+            motivos.append(f"Entrega pactada {p:%H:%M} (ticket {t.numero})")
+    return motivos
+
+
+def calcular_extra(asis, guardar=True):
+    """
+    Minutos después del fin del turno. Solo quedan 'por aprobar' si ese día hubo una
+    entrega pactada al final del día o el trabajador vendió entre 7 y 8 p. m.
+    Lo ya aprobado o rechazado no se vuelve a calcular.
+    """
+    if asis.extra_estado in (Asistencia.EXTRA_APROBADA, Asistencia.EXTRA_RECHAZADA):
+        return asis
+    minutos, motivo, estado = 0, "", ""
+    turno = Turno.objects.filter(usuario_id=asis.usuario_id, fecha=asis.fecha).first()
+    trab = trabajador_de(asis.usuario)
+    if asis.salida and turno and trab and not asis.justificada:
+        fin = combinar(asis.fecha, turno.hora_salida)
+        minutos = max(0, minutos_entre(fin, asis.salida))
+        if minutos < P("EXTRA_MINIMO_MIN", asis.fecha):
+            minutos = 0
+        if minutos:
+            motivos = _motivos_extra(trab, asis.fecha, turno.hora_salida)
+            if motivos:
+                estado = Asistencia.EXTRA_PENDIENTE
+                motivo = "; ".join(motivos)
+            else:
+                motivo = "Sin entrega pactada al final del día ni ventas de 7 a 8 p. m."
+    asis.minutos_extra, asis.extra_motivo, asis.extra_estado = minutos, motivo[:255], estado
+    if guardar and asis.pk:
+        asis.save(update_fields=["minutos_extra", "extra_motivo", "extra_estado"])
+    return asis
+
+
+def revisar_extra(asis, por, aprobar, minutos=None):
+    """Solo un ADMIN aprueba o rechaza las horas extra."""
+    from accounts.decorators import es_admin
+
+    if not es_admin(por):
+        return False, "Solo un usuario Admin aprueba las horas extra."
+    if not asis.minutos_extra:
+        return False, "Ese día no tiene horas extra."
+    asis.extra_estado = Asistencia.EXTRA_APROBADA if aprobar else Asistencia.EXTRA_RECHAZADA
+    asis.extra_minutos_aprobados = (min(int(minutos), asis.minutos_extra) if minutos not in (None, "")
+                                    else asis.minutos_extra) if aprobar else 0
+    asis.extra_revisada_por = por
+    asis.extra_revisada_en = ahora()
+    asis.save(update_fields=["extra_estado", "extra_minutos_aprobados", "extra_revisada_por", "extra_revisada_en"])
+    return True, (f"Horas extra aprobadas: {asis.extra_minutos_aprobados} min." if aprobar
+                  else "Horas extra rechazadas.")
+
+
+def resumen_extra(periodo):
+    """Minutos aprobados y por aprobar del mes, por trabajador."""
+    filas = {}
+    for a in Asistencia.objects.filter(fecha__gte=periodo, fecha__lte=ultimo_dia(periodo), minutos_extra__gt=0):
+        f = filas.setdefault(a.usuario_id, {"usuario": a.usuario, "aprobados": 0, "por_aprobar": 0})
+        if a.extra_estado == Asistencia.EXTRA_APROBADA:
+            f["aprobados"] += a.extra_minutos_aprobados
+        elif a.extra_estado == Asistencia.EXTRA_PENDIENTE:
+            f["por_aprobar"] += a.minutos_extra
+    for f in filas.values():
+        f["horas_aprobadas"] = f"{f['aprobados'] // 60} h {f['aprobados'] % 60:02d} min"
+    return sorted(filas.values(), key=lambda f: f["usuario"].username)

@@ -55,7 +55,9 @@ class BaseSeguimiento(TestCase):
             **extra,
         )
 
-    def compra(self, cliente, fecha, total="200.00", orden=True, estado="ENTREGADO"):
+    def compra(self, cliente, fecha, total="200.00", orden=True, estado="ENTREGADO", lunas=True):
+        from core.models import DetalleTicketVenta
+
         self._numero += 1
 
         ticket = TicketVenta.objects.create(
@@ -66,6 +68,11 @@ class BaseSeguimiento(TestCase):
             total=Decimal(total),
             a_cuenta=Decimal(total),
             saldo=Decimal("0.00"),
+        )
+        # 09/12/2026: las campañas son solo para quien compró lunas
+        DetalleTicketVenta.objects.create(
+            ticket_numero=ticket, cantidad=1, precio=Decimal(total),
+            descripcion="OD: Luna Monofocal Resina UV" if lunas else "MONTURA DE ACETATO",
         )
 
         if not orden:

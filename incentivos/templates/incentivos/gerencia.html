@@ -44,6 +44,14 @@
 </div>
 {% endif %}
 
+{% if hallazgos %}
+<h5>Hallazgos de la revisión de monturas <small class="text-muted">(últimos 60 días)</small></h5>
+<div class="table-responsive mb-3" style="max-height:320px"><table class="table table-sm bg-white">
+  <thead><tr><th>Fecha</th><th>Código</th><th>Montura</th><th>Problema</th><th>Detalle</th><th>Revisó</th></tr></thead>
+  <tbody>{% for h in hallazgos %}<tr><td>{{ h.fecha|date:"d/m" }}</td><td>{{ h.cod }}</td><td>{{ h.descripcion }}</td><td>{{ h.problema }}</td><td class="small">{{ h.nota }}</td><td>{{ h.por }}</td></tr>{% endfor %}</tbody>
+</table></div>
+{% endif %}
+
 <h5>Resumen por trabajador</h5>
 <div class="table-responsive"><table class="table table-sm align-middle">
 <thead><tr><th>#</th><th>Trabajador</th><th class="text-end">Puntos</th><th class="text-end">Suma metas</th><th>Días cumplidos</th><th>Requisitos</th><th class="text-end">Pago estimado</th></tr></thead><tbody>

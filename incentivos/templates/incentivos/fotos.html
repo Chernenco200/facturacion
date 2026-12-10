@@ -1,0 +1,38 @@
+{% extends "core/base.html" %}
+{% block title %}Fotos de monturas{% endblock %}
+{% block content %}
+{% include "incentivos/_mensajes.html" %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+  <h3 class="mb-0">Fotos de monturas</h3>
+  <a href="{% url 'incentivos:panel' %}" class="small">← Mi panel</a>
+</div>
+<p class="text-muted mb-2">Escoge una montura, escanea su código y sube sus 3 fotos (frente, diagonal y lado), con fondo blanco y sin reflejos.
+Cada montura suma {{ resumen.puntos }} pts cuando la gerencia aprueba las fotos. Si la montura ya tiene fotos antiguas, puedes reemplazarlas por otras mejores.</p>
+<p class="small">Faltan: <b>{{ resumen.sin_fotos }}</b> sin fotos · <b>{{ resumen.incompletas }}</b> incompletas · <b>{{ resumen.antiguas }}</b> con fotos antiguas.</p>
+
+<form method="get" class="d-flex gap-2 mb-3" style="max-width:420px">
+  <label class="visually-hidden" for="cod">Código</label>
+  <input id="cod" name="cod" value="{{ cod }}" class="form-control form-control-lg" placeholder="Escanea o escribe el código" autofocus autocomplete="off">
+  <button class="btn btn-primary">Buscar</button>
+</form>
+
+{% if producto %}
+<div class="card"><div class="card-body">
+  <h5 class="mb-1">{{ producto.cod }} · {{ producto.descripcion }}</h5>
+  <p class="small text-muted mb-2">{{ producto.marca|default:"" }} · S/ {{ producto.precio_venta|default:"-" }} · stock {{ producto.stock }}</p>
+  <div class="alert {% if estado.puede %}alert-info{% else %}alert-secondary{% endif %} py-2">{{ estado.texto }}</div>
+  <form method="post" enctype="multipart/form-data">{% csrf_token %}
+    <input type="hidden" name="cod" value="{{ producto.cod }}">
+    <div class="row g-3">
+      <div class="col-md-4"><label class="form-label" for="imagenF">Frente</label>{% if producto.imagenF %}<img src="{{ producto.imagenF.url }}" class="img-fluid mb-1 border" alt="Foto actual de frente">{% endif %}
+        {% if estado.puede %}<input id="imagenF" type="file" name="imagenF" accept="image/*" capture="environment" class="form-control">{% endif %}</div>
+      <div class="col-md-4"><label class="form-label" for="imagenD">Diagonal</label>{% if producto.imagenD %}<img src="{{ producto.imagenD.url }}" class="img-fluid mb-1 border" alt="Foto actual en diagonal">{% endif %}
+        {% if estado.puede %}<input id="imagenD" type="file" name="imagenD" accept="image/*" capture="environment" class="form-control">{% endif %}</div>
+      <div class="col-md-4"><label class="form-label" for="imagenL">Lado</label>{% if producto.imagenL %}<img src="{{ producto.imagenL.url }}" class="img-fluid mb-1 border" alt="Foto actual de lado">{% endif %}
+        {% if estado.puede %}<input id="imagenL" type="file" name="imagenL" accept="image/*" capture="environment" class="form-control">{% endif %}</div>
+    </div>
+    {% if estado.puede %}<button class="btn btn-success mt-3">Subir fotos</button>{% endif %}
+  </form>
+</div></div>
+{% endif %}
+{% endblock %}

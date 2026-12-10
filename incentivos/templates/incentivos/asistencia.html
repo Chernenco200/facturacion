@@ -14,12 +14,33 @@
   <button class="btn btn-sm btn-primary">Registrar justificación</button>
 </div></form>
 
-<table class="table table-sm align-middle"><thead><tr><th>Fecha</th><th>Trabajador</th><th>Entrada</th><th>Salida</th><th>Tarde</th><th>Tickets</th><th>Meta</th><th>Puntos</th><th>Cumplido</th><th></th></tr></thead><tbody>
+{% if extras %}
+<div class="card mb-3"><div class="card-body">
+  <h5 class="card-title mb-2">Horas extra del mes</h5>
+  <table class="table table-sm mb-1" style="max-width:520px"><thead><tr><th>Trabajador</th><th class="text-end">Aprobadas</th><th class="text-end">Por aprobar</th></tr></thead><tbody>
+  {% for e in extras %}<tr><td>{{ e.usuario.username }}</td><td class="text-end">{{ e.horas_aprobadas }}</td><td class="text-end">{% if e.por_aprobar %}{{ e.por_aprobar }} min{% else %}—{% endif %}</td></tr>{% endfor %}
+  </tbody></table>
+  <small class="text-muted">Cuenta el tiempo después del fin del turno, solo si ese día hubo una entrega pactada al final del día o el trabajador vendió entre 7 y 8 p. m. {% if puede_aprobar %}Apruébalas en la columna Extra.{% else %}Solo un usuario Admin las aprueba.{% endif %}</small>
+</div></div>
+{% endif %}
+
+<table class="table table-sm align-middle"><thead><tr><th>Fecha</th><th>Trabajador</th><th>Entrada</th><th>Salida</th><th>Tarde</th><th>Extra</th><th>Tickets</th><th>Meta</th><th>Puntos</th><th>Cumplido</th><th></th></tr></thead><tbody>
 {% for a in registros %}<tr class="{% if a.falta and not a.justificada %}table-danger{% elif a.justificada %}table-secondary{% endif %}">
 <td>{{ a.fecha|date:"D d/m" }}</td><td>{{ a.usuario.username }}</td><td>{{ a.entrada|time:"H:i"|default:"-" }}</td>
 <td>{{ a.salida|time:"H:i"|default:"-" }}</td><td>{% if a.falta %}Falta{% elif a.minutos_tarde %}{{ a.minutos_tarde }} min{% endif %}</td>
+<td class="small" style="min-width:170px">{% if a.minutos_extra %}
+  {% if a.extra_estado == "APROBADA" %}<span class="badge bg-success">{{ a.extra_minutos_aprobados }} min aprobados</span>
+  {% elif a.extra_estado == "RECHAZADA" %}<span class="badge bg-secondary">{{ a.minutos_extra }} min rechazados</span>
+  {% elif a.extra_estado == "PENDIENTE" %}<span class="badge bg-warning text-dark">{{ a.minutos_extra }} min por aprobar</span>
+    {% if puede_aprobar %}<form method="post" class="d-flex gap-1 mt-1">{% csrf_token %}<input type="hidden" name="id" value="{{ a.pk }}">
+      <label class="visually-hidden" for="min{{ a.pk }}">Minutos</label><input id="min{{ a.pk }}" name="minutos" type="number" min="0" max="{{ a.minutos_extra }}" value="{{ a.minutos_extra }}" class="form-control form-control-sm" style="width:70px">
+      <button name="accion" value="aprobar_extra" class="btn btn-sm btn-success">Aprobar</button>
+      <button name="accion" value="rechazar_extra" class="btn btn-sm btn-outline-secondary">Rechazar</button></form>{% endif %}
+  {% else %}<span class="text-muted">{{ a.minutos_extra }} min (no cuenta)</span>{% endif %}
+  <div class="text-muted" title="{{ a.extra_motivo }}">{{ a.extra_motivo|truncatechars:70 }}</div>
+{% endif %}</td>
 <td>{{ a.tickets }}</td><td>{{ a.meta }}</td><td>{{ a.puntos_dia }}</td><td>{% if a.justificada %}Justificada{% elif a.cumplido %}✔{% elif a.cumplido == False %}✘{% endif %}</td>
 <td>{% if not a.justificada and a.falta or not a.justificada and a.minutos_tarde %}<form method="post" class="d-flex gap-1">{% csrf_token %}<input type="hidden" name="id" value="{{ a.pk }}"><input name="motivo" class="form-control form-control-sm" placeholder="Motivo" style="width:130px" required><button class="btn btn-sm btn-outline-secondary">Justificar</button></form>{% endif %}</td></tr>
-{% empty %}<tr><td colspan="10" class="text-muted">Sin registros.</td></tr>{% endfor %}
+{% empty %}<tr><td colspan="11" class="text-muted">Sin registros.</td></tr>{% endfor %}
 </tbody></table>
 {% endblock %}
