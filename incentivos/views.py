@@ -102,6 +102,7 @@ def panel(request):
     ctx = {
         "asignadas": S.tareas_asignadas_pendientes(trab.usuario),
         "responsable": S.tareas_con_responsable(trab.usuario),
+        "extra": S.extra_del_trabajador(trab.usuario, primer_dia(hoy())),
         "fotos": S.resumen_fotos(),
         "inventario": S.inventario_del_trabajador(trab.usuario),
         "devoluciones": S.devoluciones_hoy(trab.usuario),
@@ -222,6 +223,13 @@ def tarea_detalle(request, pk):
         elif codigo == TipoTarea.LIMP:
             vitrinas = request.POST.getlist("vitrina") + [request.POST.get("otra_vitrina", "")]
             ok, msg = S.completar_limp(tarea, vitrinas)
+        elif codigo == TipoTarea.ASIGNADA:
+            evidencia = (request.POST.get("evidencia") or "").strip()
+            if not evidencia:
+                ok, msg = False, "Escribe qué hiciste (o pega el link)."
+            else:
+                S.completar_asignada(tarea, evidencia)
+                ok, msg = True, "Tarea asignada terminada."
         (messages.success if ok else messages.error)(request, msg)
         if ok:
             if request.POST.get("seguir"):
@@ -390,6 +398,7 @@ def gerencia(request):
         "cierres": CierreMensual.objects.filter(periodo=periodo).select_related("usuario"),
         "puede_cerrar": hoy() > ultimo_dia(periodo),
         "inventario": _inventario_tienda(),
+        "extras": S.resumen_extra(periodo),
         "hallazgos": S.hallazgos_de_monturas(hoy() - timedelta(days=60))[:50],
     }
     return render(request, "incentivos/gerencia.html", ctx)
@@ -642,6 +651,7 @@ def panel_de(request, trabajador_id):
         "mes": S.calcular_mes(trab, periodo), "ranking": S.ranking(periodo), "bono": _bono_de(trab, periodo),
         "asignadas": S.tareas_asignadas_pendientes(trab.usuario),
         "responsable": S.tareas_con_responsable(trab.usuario),
+        "extra": S.extra_del_trabajador(trab.usuario, primer_dia(hoy())),
         "fotos": S.resumen_fotos(),
         "inventario": S.inventario_del_trabajador(trab.usuario),
         "movimientos": movimientos_para_panel(trab.usuario, periodo),

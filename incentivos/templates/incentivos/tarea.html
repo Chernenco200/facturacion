@@ -5,7 +5,7 @@
 <div class="d-flex justify-content-between align-items-start mb-2">
   <div>
     <h3 class="mb-0">{{ tarea.tipo.nombre }}</h3>
-    <small class="text-muted">Tarea #{{ tarea.pk }} · {{ tarea.tipo.puntos }} pts · estándar {{ tarea.tipo.minutos_estandar }} min · llevas {{ minutos }} min{% if tarea.pausada_en %} · <b>EN PAUSA</b>{% endif %}</small>
+    <small class="text-muted">Tarea #{{ tarea.pk }} · {% if codigo == "ASIGNADA" %}{{ tarea.puntos }}{% else %}{{ tarea.tipo.puntos }}{% endif %} pts · estándar {{ tarea.tipo.minutos_estandar }} min · llevas {{ minutos }} min{% if tarea.pausada_en %} · <b>EN PAUSA</b>{% endif %}</small>
   </div>
   <form method="post" class="d-flex gap-1">{% csrf_token %}
     {% if tarea.pausada_en %}<button name="accion" value="reanudar" class="btn btn-success btn-sm">Reanudar</button>
@@ -15,6 +15,12 @@
 </div>
 <a href="{% url 'incentivos:panel' %}" class="small">← Mi panel</a>
 <hr>
+
+{% if tarea.descripcion and codigo != "MED" and codigo != "REV" and codigo != "LIMP" %}
+<div class="alert alert-light border"><b>{% if codigo == "ASIGNADA" %}Qué hay que hacer:{% else %}Detalle:{% endif %}</b> {{ tarea.descripcion }}
+  {% if codigo == "ASIGNADA" %}<br><small class="text-muted">{{ tarea.puntos }} pts{% if tarea.fecha_limite %} · vence el {{ tarea.fecha_limite|date:"d/m" }} (si vence sin hacerse, resta puntos){% endif %}</small>{% endif %}
+</div>
+{% endif %}
 
 <form method="post" enctype="multipart/form-data">{% csrf_token %}
 {% if codigo == "FOTO" %}
@@ -94,6 +100,10 @@
   {% endfor %}</div>
   <label class="form-label small" for="otra_vitrina">Otra vitrina</label>
   <input id="otra_vitrina" name="otra_vitrina" class="form-control form-control-sm" style="max-width:280px">
+
+{% elif codigo == "ASIGNADA" %}
+  <label class="form-label" for="evidencia">Qué hiciste (o el link de la evidencia)</label>
+  <textarea id="evidencia" name="evidencia" rows="2" class="form-control mb-2" required></textarea>
 
 {% elif codigo == "TEL" %}
   <p>Corrige los teléfonos (9 dígitos, empieza con 9). Deja vacío si no lo encuentras.</p>

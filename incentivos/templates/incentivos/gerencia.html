@@ -44,6 +44,14 @@
 </div>
 {% endif %}
 
+{% if extras %}
+<div class="alert alert-light border d-flex flex-wrap justify-content-between align-items-center gap-2">
+  <div><b>Horas extra del mes:</b>
+    {% for e in extras %}{{ e.usuario.username }} {{ e.horas_aprobadas }} aprobadas{% if e.por_aprobar %} · <b>{{ e.por_aprobar }} min por aprobar</b>{% endif %}{% if not forloop.last %} | {% endif %}{% endfor %}</div>
+  <a class="btn btn-sm btn-outline-primary" href="{% url 'incentivos:asistencia' %}?mes={{ periodo|date:'Y-m' }}">Revisar en Asistencia</a>
+</div>
+{% endif %}
+
 {% if hallazgos %}
 <h5>Hallazgos de la revisión de monturas <small class="text-muted">(últimos 60 días)</small></h5>
 <div class="table-responsive mb-3" style="max-height:320px"><table class="table table-sm bg-white">

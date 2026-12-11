@@ -243,3 +243,46 @@ class ListasSoloLunasTests(TestCase):
         self.assertIn(c, lista)
         self.assertNotIn(m, lista)
         self.assertEqual(next(x for x in lista if x == c).ultimo_ticket, 50)
+
+
+@override_settings(STORAGES=MEMORIA, SECURE_SSL_REDIRECT=False)
+class ExtraVisibleTests(TestCase):
+    def test_trabajador_y_gerencia_ven_las_horas_extra(self):
+        u, t = trabajador("Ana", "SUPERVISOR")
+        Turno.objects.create(usuario=u, fecha=JUEVES, hora_entrada=time(9), hora_salida=time(19, 45))
+        TicketVenta.objects.create(numero=2900, vendedor="Ana", fecha_emision=JUEVES, total=1, a_cuenta=1, saldo=0)
+        TicketVenta.objects.filter(numero=2900).update(hora_emision=time(19, 30))
+        with a_las(JUEVES, 9):
+            S.marcar(u, "entrada")
+        with a_las(JUEVES, 20, 15):
+            S.marcar(u, "salida")
+        with a_las(JUEVES, 21), mock.patch("incentivos.middleware.dentro_de_horario", return_value=True):
+            self.client.force_login(u)
+            r = self.client.get(reverse("incentivos:panel"))
+            self.assertContains(r, "Horas extra aprobadas")
+            self.assertContains(r, "Por aprobar: <b>30 min</b>", html=False)
+            jefe = User.objects.create_superuser("jefe", password="x")
+            self.client.force_login(jefe)
+            r = self.client.get(reverse("incentivos:gerencia"))
+            self.assertContains(r, "30 min por aprobar")
+
+
+@override_settings(STORAGES=MEMORIA, SECURE_SSL_REDIRECT=False)
+class TareaAsignadaEnPantallaTests(TestCase):
+    def test_se_ve_que_hacer_y_se_termina_con_evidencia(self):
+        u, _ = trabajador("Gisela", "VENDEDOR")
+        t = Tarea.objects.create(tipo=TipoTarea.objects.get(codigo="ASIGNADA"), asignada_a=u, prioridad=1,
+                                 descripcion="Ordenar los estuches del mostrador", puntos=2, estado=Tarea.EN_CURSO)
+        self.client.force_login(u)
+        with a_las(JUEVES, 10), mock.patch("incentivos.middleware.dentro_de_horario", return_value=True):
+            t.inicio = S.ahora()
+            t.save()
+            r = self.client.get(reverse("incentivos:tarea", args=[t.pk]))
+            self.assertContains(r, "Ordenar los estuches del mostrador")
+            self.assertContains(r, 'name="evidencia"')
+            self.client.post(reverse("incentivos:tarea", args=[t.pk]), {"accion": "terminar", "evidencia": ""})
+            t.refresh_from_db()
+            self.assertEqual(t.estado, Tarea.EN_CURSO)
+            self.client.post(reverse("incentivos:tarea", args=[t.pk]), {"accion": "terminar", "evidencia": "Listo, foto en el grupo"})
+        t.refresh_from_db()
+        self.assertNotEqual(t.estado, Tarea.EN_CURSO)

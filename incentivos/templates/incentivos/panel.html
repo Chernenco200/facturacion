@@ -48,7 +48,7 @@
   <h5 class="card-title">Tareas asignadas por la gerencia</h5>
   {% for t in asignadas %}
   <div class="d-flex flex-wrap align-items-center gap-2 py-2 border-bottom">
-    <div class="flex-grow-1"><b>{{ t.descripcion }}</b> · {{ t.puntos }} pts · vence el {{ t.fecha_limite|date:"d/m" }}</div>
+    <div class="flex-grow-1"><b>{{ t.descripcion }}</b> · {{ t.puntos }} pts{% if t.fecha_limite %} · vence el {{ t.fecha_limite|date:"d/m" }}{% elif t.fecha_objetivo %} · para el {{ t.fecha_objetivo|date:"d/m" }}{% endif %}</div>
     {% if not solo_lectura %}
     <form method="post" action="{% url 'incentivos:asignada_hecha' t.pk %}" class="d-flex gap-2">{% csrf_token %}
       <input name="evidencia" class="form-control form-control-sm" placeholder="Qué hiciste o link" required>
@@ -118,6 +118,11 @@
       <p class="mb-1">Tardanzas: <b>{{ mes.tardanzas }}</b></p>
       <p class="mb-1">Faltas: <b>{{ mes.faltas }}</b></p>
       <p class="mb-0">Puntos: <b>{{ mes.puntos_puntualidad }}</b></p>
+      <hr class="my-2">
+      <p class="mb-1">Horas extra aprobadas: <b>{{ extra.horas_aprobadas }}</b></p>
+      {% if extra.por_aprobar %}<p class="mb-1">Por aprobar: <b>{{ extra.por_aprobar }} min</b></p>{% endif %}
+      {% for a in extra.dias|slice:":5" %}<div class="small text-muted">{{ a.fecha|date:"d/m" }}: {{ a.minutos_extra }} min ·
+        {% if a.extra_estado == "APROBADA" %}aprobadas {{ a.extra_minutos_aprobados }}{% elif a.extra_estado == "RECHAZADA" %}rechazadas{% elif a.extra_estado == "PENDIENTE" %}por aprobar{% else %}no cuentan{% endif %}</div>{% endfor %}
     </div></div>
   </div>
 

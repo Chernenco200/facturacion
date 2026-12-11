@@ -2133,3 +2133,22 @@ def resumen_extra(periodo):
     for f in filas.values():
         f["horas_aprobadas"] = f"{f['aprobados'] // 60} h {f['aprobados'] % 60:02d} min"
     return sorted(filas.values(), key=lambda f: f["usuario"].username)
+
+
+
+def extra_del_trabajador(usuario, periodo):
+    """Horas extra del mes de un trabajador (para su panel)."""
+    dias = []
+    for a in Asistencia.objects.filter(usuario=usuario, fecha__gte=periodo, fecha__lte=ultimo_dia(periodo),
+                                       salida__isnull=False).order_by("-fecha"):
+        if a.extra_estado not in (Asistencia.EXTRA_APROBADA, Asistencia.EXTRA_RECHAZADA):
+            try:
+                calcular_extra(a)
+            except Exception:  # noqa: BLE001
+                log.exception("Puntos IC: error calculando horas extra")
+        if a.minutos_extra:
+            dias.append(a)
+    aprobados = sum(a.extra_minutos_aprobados for a in dias if a.extra_estado == Asistencia.EXTRA_APROBADA)
+    por_aprobar = sum(a.minutos_extra for a in dias if a.extra_estado == Asistencia.EXTRA_PENDIENTE)
+    return {"dias": dias, "aprobados": aprobados, "por_aprobar": por_aprobar,
+            "horas_aprobadas": f"{aprobados // 60} h {aprobados % 60:02d} min"}
