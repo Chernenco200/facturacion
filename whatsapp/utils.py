@@ -22,7 +22,14 @@ from decimal import Decimal
 from django.db.models import Sum
 from django.db import transaction
 
+def es_messenger(numero):
+    """Conversaciones de Facebook Messenger: "fb:<PSID>" en lugar del celular."""
+    return str(numero or "").startswith("fb:")
+
+
 def normalizar_numero(numero):
+    if es_messenger(numero):
+        return str(numero).strip()
     numero = str(numero).strip()
     numero = numero.replace("+", "").replace(" ", "").replace("-", "")
 
@@ -41,6 +48,11 @@ def normalizar_numero(numero):
     return numero
 
 def enviar_whatsapp_texto(numero, mensaje, devolver_id=False):
+    if es_messenger(numero):
+        from .messenger import enviar_texto
+
+        return enviar_texto(numero, mensaje, devolver_id=devolver_id)
+
     access_token = os.environ.get("WHATSAPP_ACCESS_TOKEN")
     phone_number_id = os.environ.get("WHATSAPP_PHONE_NUMBER_ID")
 
@@ -868,6 +880,9 @@ def subir_media_whatsapp(archivo):
 
 
 def enviar_whatsapp_pdf(numero, media_id, filename="documento.pdf", caption=""):
+    if es_messenger(numero):
+        print("Por Facebook Messenger solo se envía texto.")
+        return None
     access_token = os.environ.get("WHATSAPP_ACCESS_TOKEN")
     phone_number_id = os.environ.get("WHATSAPP_PHONE_NUMBER_ID")
 
@@ -917,6 +932,9 @@ def enviar_whatsapp_pdf(numero, media_id, filename="documento.pdf", caption=""):
     return wa_message_id
 
 def enviar_whatsapp_imagen(numero, media_id, caption=""):
+    if es_messenger(numero):
+        print("Por Facebook Messenger solo se envía texto.")
+        return None
     access_token = os.environ.get("WHATSAPP_ACCESS_TOKEN")
     phone_number_id = os.environ.get("WHATSAPP_PHONE_NUMBER_ID")
 

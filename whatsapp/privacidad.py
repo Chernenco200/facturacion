@@ -49,6 +49,8 @@ def enmascarar_numero(numero):
 
 def numero_para_usuario(numero, user):
     """Devuelve el número completo o enmascarado según el rol."""
+    if str(numero or "").startswith("fb:"):
+        return "Facebook Messenger"
     if puede_ver_numero_completo(user):
         return numero
     return enmascarar_numero(numero)

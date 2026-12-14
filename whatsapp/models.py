@@ -11,6 +11,8 @@ def numero_normalizado(numero):
     """
     if not numero:
         return numero
+    if str(numero).startswith("fb:"):  # Facebook Messenger
+        return str(numero)
     dig = "".join(c for c in str(numero) if c.isdigit())
     while dig.startswith("5151") and len(dig) > 11:
         dig = dig[2:]
@@ -21,7 +23,8 @@ def numero_normalizado(numero):
     return str(numero).strip()
 
 class ConversacionWhatsApp(models.Model):
-    numero = models.CharField(max_length=20, unique=True)
+    # Celular (51987654321) o, para Facebook Messenger, "fb:<PSID>" (13/12/2026)
+    numero = models.CharField(max_length=40, unique=True)
 
     MODO_CHOICES = [
         ("BOT", "Bot"),
@@ -60,7 +63,7 @@ class ConversacionWhatsApp(models.Model):
 
 
 class CitaWhatsApp(models.Model):
-    numero = models.CharField(max_length=20)
+    numero = models.CharField(max_length=40)
     datos_cliente = models.TextField()
     atendido = models.BooleanField(default=False)
     creado = models.DateTimeField(auto_now_add=True)
@@ -88,7 +91,7 @@ class MensajeWhatsApp(models.Model):
         ("FALLIDO", "Fallido"),
     ]
 
-    numero = models.CharField(max_length=20)
+    numero = models.CharField(max_length=40)
     nombre = models.CharField(max_length=150, blank=True, null=True)
 
     tipo = models.CharField(

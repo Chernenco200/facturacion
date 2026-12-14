@@ -340,6 +340,12 @@
          FORMULARIO DE ENVÍO
     ========================================= -->
 
+    {% if messenger %}
+    <div class="alert {% if messenger.ventana == 'CERRADA' %}alert-warning{% else %}alert-info{% endif %} py-2 small">
+        <b>Facebook Messenger.</b> {{ messenger.texto }} Por Messenger solo se envía texto (no archivos).
+    </div>
+    {% endif %}
+
     <form method="POST" enctype="multipart/form-data">
 
         {% csrf_token %}

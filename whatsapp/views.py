@@ -28,7 +28,7 @@ from django.contrib import messages
 from django.core.files.base import ContentFile
 
 VERIFY_TOKEN = os.environ.get("VERIFY_TOKEN")
-FACEBOOK_VERIFY_TOKEN = "optica_ic_facebook_2026"
+FACEBOOK_VERIFY_TOKEN = os.environ.get("FACEBOOK_VERIFY_TOKEN", "optica_ic_facebook_2026")
 
 
 def enviar_menu_principal(numero):
@@ -54,13 +54,36 @@ AVISO_FUERA_HORARIO = "Gracias por escribirnos. En este momento la tienda está 
 PEDIDO_CALIFICACION = "Por favor responde con un número del 1 al 5"
 
 
+def _info_messenger(numero):
+    if not str(numero).startswith("fb:"):
+        return None
+    from .messenger import ventana
+
+    textos = {
+        "RESPUESTA": "Conversación de Facebook Messenger: puedes responder normalmente (el cliente escribió hace menos de 24 h).",
+        "ASESOR": "Pasaron más de 24 h desde el último mensaje del cliente: solo un asesor puede responder, hasta 7 días después.",
+        "CERRADA": "Pasaron más de 7 días: Facebook no permite escribirle hasta que el cliente vuelva a escribir.",
+    }
+    v = ventana(numero)
+    return {"ventana": v, "texto": textos[v]}
+
+
+def canal_cliente(numero):
+    """'WhatsApp: 51987…' o 'Facebook Messenger: Nombre' para los avisos al asesor."""
+    if str(numero).startswith("fb:"):
+        nombre = (MensajeWhatsApp.objects.filter(numero=numero).exclude(nombre__isnull=True).exclude(nombre="")
+                  .values_list("nombre", flat=True).first())
+        return f"Facebook Messenger: {nombre or 'sin nombre'}"
+    return f"WhatsApp: {numero}"
+
+
 PIDE_TICKET = ("Claro 😊 Para revisar el estado de tus lentes, por favor escribe el número de tu ticket.\n\n"
                "Lo encuentras en tu mensaje de compra. Ejemplo: 002650")
 
 
 def _avisar(numero, asunto, texto_cliente, detalle=""):
     try:
-        avisar_asesor(f"🔔 {asunto}\n\nCliente WhatsApp: {numero}\nMensaje recibido: {texto_cliente}\n"
+        avisar_asesor(f"🔔 {asunto}\n\nCliente {canal_cliente(numero)}\nMensaje recibido: {texto_cliente}\n"
                       + (f"\n{detalle}\n" if detalle else "") + "\nRevisar la bandeja de Óptica IC.")
     except Exception as error:  # noqa: BLE001
         print("ERROR AVISANDO AL ASESOR:", error)
@@ -184,7 +207,7 @@ def responder_mensaje(numero, texto):
 
         mensaje_aviso = (
             f"🔔 {asunto}\n\n"
-            f"Cliente WhatsApp: {numero}\n"
+            f"Cliente {canal_cliente(numero)}\n"
             f"Mensaje recibido: {texto_original}\n"
         )
 
@@ -1412,13 +1435,22 @@ def webhook_facebook(request):
         return HttpResponse("Token de verificación incorrecto", status=403)
 
     # ==========================================
-    # MENSAJES ENTRANTES
-    # Lo programaremos en el siguiente paso
+    # MENSAJES ENTRANTES DE MESSENGER (13/12/2026)
+    # Pasan por el mismo bot que WhatsApp.
     # ==========================================
     if request.method == "POST":
-        print("WEBHOOK FACEBOOK RECIBIDO")
-        print(request.body)
+        from .messenger import firma_valida, procesar_webhook
 
+        if not firma_valida(request.body, request.headers.get("X-Hub-Signature-256", "")):
+            print("FACEBOOK: firma inválida, se ignora")
+            return HttpResponse(status=403)
+        try:
+            n = procesar_webhook(request.body, responder_mensaje)
+            print("WEBHOOK FACEBOOK: eventos procesados", n)
+        except Exception as error:  # noqa: BLE001
+            print("ERROR WEBHOOK FACEBOOK:", error)
+            traceback.print_exc()
+        # Siempre 200: si no, Meta reintenta y al final desactiva el webhook.
         return HttpResponse("EVENT_RECEIVED", status=200)
 
     return HttpResponse(status=405)
@@ -1868,6 +1900,7 @@ def chat_whatsapp(request, conversacion_id):
         "whatsapp/chat.html",
         {
             "numero_mostrar": numero_para_usuario(numero, request.user),
+            "messenger": _info_messenger(numero),
             "mensajes": mensajes,
             "conversacion": conversacion,
         }
@@ -1918,7 +1951,7 @@ def transferir_a_asesor(numero, texto_original):
     try:
         resultado_aviso = avisar_asesor(
             f"🚨 CLIENTE REQUIERE ATENCIÓN HUMANA\n\n"
-            f"Cliente WhatsApp: {numero}\n"
+            f"Cliente {canal_cliente(numero)}\n"
             f"Mensaje recibido: {texto_original}\n\n"
             f"Responder lo antes posible."
         )
