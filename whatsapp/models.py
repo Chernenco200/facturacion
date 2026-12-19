@@ -11,7 +11,7 @@ def numero_normalizado(numero):
     """
     if not numero:
         return numero
-    if str(numero).startswith("fb:"):  # Facebook Messenger
+    if str(numero).startswith(("fb:", "ig:")):  # Facebook Messenger o Instagram
         return str(numero)
     dig = "".join(c for c in str(numero) if c.isdigit())
     while dig.startswith("5151") and len(dig) > 11:

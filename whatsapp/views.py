@@ -1441,6 +1441,12 @@ def webhook_facebook(request):
     if request.method == "POST":
         from .messenger import firma_valida, procesar_webhook
 
+        # Instagram usa la misma dirección que Messenger (19/12/2026)
+        from . import instagram
+
+        if instagram.es_webhook_instagram(request.body):
+            return instagram.atender_webhook(request, responder_mensaje)
+
         if not firma_valida(request.body, request.headers.get("X-Hub-Signature-256", "")):
             print("FACEBOOK: firma inválida, se ignora")
             return HttpResponse(status=403)

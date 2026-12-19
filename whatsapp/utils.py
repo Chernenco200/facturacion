@@ -24,7 +24,7 @@ from django.db import transaction
 
 def es_messenger(numero):
     """Conversaciones de Facebook Messenger: "fb:<PSID>" en lugar del celular."""
-    return str(numero or "").startswith("fb:")
+    return str(numero or "").startswith(("fb:", "ig:"))
 
 
 def normalizar_numero(numero):
@@ -48,6 +48,11 @@ def normalizar_numero(numero):
     return numero
 
 def enviar_whatsapp_texto(numero, mensaje, devolver_id=False):
+    if str(numero or "").startswith("ig:"):  # Instagram (19/12/2026)
+        from .instagram import enviar_texto as enviar_instagram
+
+        return enviar_instagram(numero, mensaje, devolver_id=devolver_id)
+
     if es_messenger(numero):
         from .messenger import enviar_texto
 
